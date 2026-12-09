@@ -1,0 +1,20 @@
+services:
+  wallet:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      APP_ENV: server
+      SETUP_TOKEN: ${SETUP_TOKEN:?Set a random first-run token of at least 32 characters}
+      DATABASE_URL: sqlite:////app/data/wealth_wallet.db
+      BACKUP_DIR: /app/backups
+    volumes:
+      - wallet-data:/app/data
+      - wallet-backups:/app/backups
+    restart: unless-stopped
+
+volumes:
+  wallet-data:
+  wallet-backups:

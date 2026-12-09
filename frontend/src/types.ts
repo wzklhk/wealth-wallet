@@ -1,0 +1,60 @@
+export type Role = 'OWNER' | 'EDITOR' | 'VIEWER'
+export type Language = 'en' | 'zh-CN'
+export interface User {
+  id: number; username: string; display_name: string; base_currency: string
+  language: Language; is_admin: boolean; is_active: boolean
+}
+export interface LedgerFields { name: string; type: string; description: string; base_currency: string; icon: string; color: string }
+export interface Ledger extends LedgerFields {
+  id: number; role: Role; account_count: number; member_count: number; is_archived: boolean
+  include_in_total: boolean; is_hidden: boolean; sort_order: number; updated_at: string
+}
+export interface AccountFields {
+  name: string; type: string; balance_type: 'ASSET' | 'LIABILITY'; currency: string
+  institution: string; description: string; icon: string; color: string; sort_order: number
+  is_investable: boolean; opened_on: string | null
+}
+export interface Account extends AccountFields {
+  id: number; ledger_id: number; latest: Snapshot | null; role: Role; is_archived: boolean
+}
+export interface Snapshot { id: number; account_id: number; snapshot_date: string; balance: string; currency: string; notes: string }
+export interface Draft extends AccountFields {
+  id: number; ledger_id: number; ledger_name: string; current: Snapshot | null; previous: Snapshot | null
+}
+export interface RateStep {
+  id: number; rate_date: string; source: string; base_currency: string; quote_currency: string; rate: string; inverse: boolean
+}
+export interface Position {
+  id: number; ledger_id: number; name: string; currency: string; balance_type: string; type: string; institution: string
+  original: string | null; converted: string | null; rate: string | null; rate_path: RateStep[]
+  snapshot_date: string | null; status: string; issue: string | null
+}
+export interface Totals {
+  assets: string | null; liabilities: string | null; net_worth: string | null; complete: boolean
+  investable_assets: string | null; known_assets: string; known_liabilities: string
+}
+export interface LedgerTotals extends Totals { id: number; name: string; color: string; accounts: Position[]; is_hidden: boolean }
+export interface History {
+  date: string; assets: string | null; liabilities: string | null; net_worth: string | null
+  recorded_income: string | null; recorded_expense: string | null
+  ledgers: Array<{id: number; name: string; net_worth: string | null}>
+}
+export interface Report extends Totals {
+  date: string; currency: string; history: History[]; ledgers: LedgerTotals[]; accounts: Position[]
+  allocations: Record<string, Array<{name: string; amount: string | null}>>
+  issues: Array<{account_id: number; account: string; currency: string; target_currency: string; date: string; issue: string}>
+  missing_rates: Array<{record_id: number; currency: string; target_currency: string; date: string}>
+  recorded_income: string | null; recorded_expense: string | null; recorded_investment_pl: string | null
+  estimated_expense: string | null; unexplained_difference: string | null
+  net_worth_change: string | null; savings_rate: string | null; change_from: string; growth_rate: string | null
+  recorded_savings: string | null; by_category: Array<{record_type: string; category: string; amount: string | null}>
+}
+export interface FinancialFields {
+  ledger_id: number; account_id: number | null; record_date: string; record_type: string
+  category: string; amount: string; currency: string; granularity: string; description: string
+}
+export interface FinancialRecord extends FinancialFields { id: number; period_start: string | null; period_end: string | null }
+export interface Rate {
+  id: number; base_currency: string; quote_currency: string; rate: string; rate_date: string
+  source: string; is_current: boolean; supersedes_id: number | null
+}

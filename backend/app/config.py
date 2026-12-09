@@ -1,0 +1,22 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
+
+
+def local_path(value: str) -> Path:
+    return (ROOT / value).resolve()
+
+
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/wealth_wallet.db")
+if DATABASE_URL.startswith("sqlite:///") and not DATABASE_URL.endswith(":memory:"):
+    DATABASE_URL = "sqlite:///" + local_path(DATABASE_URL.removeprefix("sqlite:///")).as_posix()
+BACKUP_DIR = local_path(os.getenv("BACKUP_DIR", "backups"))
+SERVER_MODE = os.getenv("APP_ENV", "local") == "server"
+APP_NAME = os.getenv("APP_NAME", "Wealth Wallet")
+DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "CNY").upper()
+DEFAULT_LANGUAGE = os.getenv("DEFAULT_LANGUAGE", "zh-CN")
+REGISTRATION_ENABLED = os.getenv("REGISTRATION_ENABLED", "false").lower() == "true"

@@ -1,0 +1,18 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import { ElConfigProvider, ElDialog, ElOption, ElSelect } from 'element-plus'
+import 'element-plus/es/components/dialog/style/css'
+import 'element-plus/es/components/select/style/css'
+import 'element-plus/es/components/message/style/css'
+import 'element-plus/es/components/message-box/style/css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import App from './App.vue'
+import { router } from './router'
+import './style.css'
+
+createApp(App).use(createPinia()).use(router)
+  .component('ElConfigProvider', ElConfigProvider)
+  .component('ElDialog', ElDialog)
+  .component('ElOption', ElOption)
+  .component('ElSelect', ElSelect)
+  .mount('#app')
