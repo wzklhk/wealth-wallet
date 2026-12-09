@@ -66,7 +66,7 @@ def backend_source_times() -> dict[Path, int]:
 
 def main() -> int:
     host = os.getenv("APP_HOST", "127.0.0.1")
-    port = os.getenv("APP_PORT", "8000")
+    port = os.getenv("APP_PORT", "8888")
     proxy_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
     if ":" in proxy_host:
         proxy_host = f"[{proxy_host}]"

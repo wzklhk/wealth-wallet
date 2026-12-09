@@ -14,5 +14,5 @@ COPY backend/ /app/backend/
 RUN pip install --no-cache-dir /app/backend
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
 USER wallet
-EXPOSE 8000
+EXPOSE 8888
 CMD ["sh", "-c", "alembic -c backend/alembic.ini upgrade head && exec python -m app.start"]

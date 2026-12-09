@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: deploy/Dockerfile
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8888:8888"
     environment:
       APP_ENV: server
       SETUP_TOKEN: ${SETUP_TOKEN:?Set a random first-run token of at least 32 characters}
