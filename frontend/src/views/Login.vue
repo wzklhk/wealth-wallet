@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, shallowRef } from 'vue'
 import { ArrowRight, Layers3, ShieldCheck, WalletCards } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
 import { languageNames } from '../i18n'
 import { useWallet } from '../store'
 import type { User } from '../types'
 
+const CurrencySelect = defineAsyncComponent(() => import('../components/CurrencySelect.vue'))
 const emit = defineEmits<{authenticated: []}>()
 const { t } = useI18n()
 const wallet = useWallet()
@@ -54,7 +55,7 @@ async function submit() {
         <label>{{ t('common.username') }}<input v-model.trim="form.username" autocomplete="username" required pattern="[a-zA-Z0-9_.\-]{3,64}" :placeholder="t('auth.usernameHint')" /></label>
         <label v-if="creating">{{ t('common.displayName') }}<input v-model.trim="form.display_name" autocomplete="name" required maxlength="120" /></label>
         <label>{{ t('common.password') }}<input v-model="form.password" type="password" :autocomplete="creating ? 'new-password' : 'current-password'" :minlength="creating ? 10 : 1" required maxlength="128" :placeholder="creating ? t('auth.passwordHint') : ''" /></label>
-        <label v-if="creating">{{ t('auth.defaultCurrency') }}<input v-model.trim="form.base_currency" class="currency-input" required pattern="[A-Za-z]{3}" maxlength="3" /></label>
+        <label v-if="creating">{{ t('auth.defaultCurrency') }}<CurrencySelect v-model="form.base_currency" :label="t('auth.defaultCurrency')" :disabled="busy" /></label>
         <label v-if="!wallet.initialized && wallet.setupTokenRequired">{{ t('auth.setupToken') }}<input v-model="form.setup_token" type="password" autocomplete="off" required /></label>
         <p v-if="error" class="notice error" role="alert">{{ error }}</p>
         <button class="button primary auth-submit" :disabled="busy">{{ !wallet.initialized ? t('auth.createWorkspace') : registering ? t('auth.register') : t('auth.signIn') }}<ArrowRight :size="18" /></button>

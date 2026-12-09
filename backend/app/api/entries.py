@@ -5,9 +5,10 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from ..models import Account, ExchangeRate, FinancialRecord, Ledger, Membership, Snapshot, now
-from ..schemas import CURRENCIES, Currency, Language, RateData, RecordData, SnapshotBatch
+from ..schemas import CURRENCIES, Currency, Language, RateData, RateQuote, RecordData, SnapshotBatch
 from ..security import Admin, DB, WRITERS, Viewer, account_access, ledger_access
 from ..services.entries import latest_snapshot, money_values, record_fields, save_rate, save_snapshot, values
+from ..services.rate_quotes import fetch_reference_rate
 
 router = APIRouter(tags=["Snapshots, exchange rates and financial records"])
 
@@ -18,7 +19,8 @@ def currencies(_user: Viewer) -> list[str]:
 
 
 @router.get("/currencies/names")
-def currency_names(_user: Viewer) -> dict[str, dict[Language, str]]:
+def currency_names() -> dict[str, dict[Language, str]]:
+    # Setup and registration use the same static reference data before sign-in.
     names = {}
     for code in sorted(CURRENCIES):
         english = get_currency_name(code, locale="en")
@@ -104,6 +106,17 @@ def create_rate(item: RateData, db: DB, admin: Admin):
     row = save_rate(db, item)
     db.commit()
     return values(row)
+
+
+@router.get("/exchange-rates/quote")
+def reference_rate(db: DB, _admin: Admin, base_currency: Currency, quote_currency: Currency, day: date) -> RateQuote:
+    if base_currency == quote_currency:
+        raise HTTPException(422, "Choose two different currencies")
+    if day > date.today():
+        raise HTTPException(422, "Choose a reference rate date up to today")
+    # Release the read transaction used for authentication before waiting on the provider.
+    db.rollback()
+    return fetch_reference_rate(base_currency, quote_currency, day)
 
 
 @router.get("/financial-records")

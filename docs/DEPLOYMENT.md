@@ -4,6 +4,8 @@
 
 使用 `dev` 启动开发环境时，从 `http://127.0.0.1:5173` 访问。Vite 将 `/api` 转发至 FastAPI，代理地址默认跟随后端的 `APP_HOST` 和 `APP_PORT`，也可以通过 `WEALTH_API_ORIGIN` 指定。
 
+管理员点击「获取汇率」时，后端通过 HTTPS 向 Frankfurter 查询所选币种对和日期。请求只包含两个币种代码和日期。表单使用服务返回的实际报价日期，管理员核对后手动保存。手动填写汇率可离线完成。 [Frankfurter API](https://frankfurter.dev/)
+
 ## 转换旧版加密数据库
 
 应用使用原生 SQLite，数据库和全量备份为明文。若已有旧版加密数据库或备份，请先停止服务，用原密码将其导出到一个新的明文 SQLite 文件。使用 `PRAGMA integrity_check` 确认新库可读后，将 `DATABASE_URL` 指向新库。 [SQLCipher 导出步骤](https://www.zetetic.net/sqlcipher/encrypting-plaintext-databases/#decrypting-a-sqlcipher-database)

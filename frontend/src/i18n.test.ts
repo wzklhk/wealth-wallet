@@ -124,6 +124,27 @@ describe('language preferences', () => {
     expect(wallet.savingProfile).toBe(false)
   })
 
+  it('shares the currency list between controls, retries a failed load, and localizes the labels', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({
+      data: { USD: { en: 'US Dollar', 'zh-CN': '美元' } },
+    })
+    const wallet = useWallet()
+
+    await Promise.all([wallet.loadCurrencies(), wallet.loadCurrencies()])
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(wallet.currencyLoadFailed).toBe(true)
+    expect(wallet.loadingCurrencies).toBe(false)
+
+    await Promise.all([wallet.loadCurrencies(), wallet.loadCurrencies()])
+    expect(wallet.currencyLoadFailed).toBe(false)
+    expect(wallet.currencyOptions).toEqual([{ value: 'USD', label: 'USD · 美元' }])
+    wallet.guestLanguage = 'en'
+    expect(wallet.currencyOptions).toEqual([{ value: 'USD', label: 'USD · US Dollar' }])
+    await wallet.loadCurrencies()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenLastCalledWith('/currencies/names')
+  })
+
   it('ignores unsupported and invalid locale values', () => {
     expect(supportedLanguage('fr')).toBeUndefined()
     expect(supportedLanguage('constructor')).toBeUndefined()

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, watch } from 'vue'
-import { DatabaseBackup, Download, Pencil, Plus, Upload } from 'lucide-vue-next'
+import { ArrowDownUp, DatabaseBackup, Download, Pencil, Plus, Upload } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
 import { api, download, errorMessage } from '../api'
+import CurrencySelect from '../components/CurrencySelect.vue'
 import { translateImportError } from '../api-errors'
 import { formatDate, localDate } from '../format'
 import { defaultLanguage, languageNames } from '../i18n'
@@ -35,7 +36,11 @@ const rateOffset = ref(0)
 const rateLimit = 100
 const rateDialog = ref(false)
 const correction = ref<Rate>()
+const fetchingRate = ref(false)
+const rateBusy = computed(() => busy.value || fetchingRate.value)
+let rateFormVersion = 0
 const rate = reactive({base_currency:'USD',quote_currency:'CNY',rate:'',rate_date:localDate(),source:''})
+const currencyName = (code: string) => wallet.currencyNames[code]?.[wallet.language] ?? code
 const file = ref<File>()
 const mapping = ref('{}')
 const result = ref<ImportResult>()
@@ -64,7 +69,6 @@ function changePassword() {
   })
 }
 async function loadRates() {
-  if (rateCurrency.value && rateCurrency.value.length !== 3) return
   rates.value = (await api.get<Rate[]>('/exchange-rates',{params:{day:rateDay.value || undefined,
     currency:rateCurrency.value || undefined,offset:rateOffset.value,limit:rateLimit}})).data
 }
@@ -77,12 +81,42 @@ watch(tab,value => {
 watch([rateDay,rateCurrency],() => { if (rateOffset.value) rateOffset.value = 0; else run(loadRates) })
 watch(rateOffset,() => run(loadRates))
 function openRate(row?: Rate) {
+  rateFormVersion += 1
   error.value = ''; correction.value = row
   Object.assign(rate,{base_currency:row?.base_currency || 'USD',quote_currency:row?.quote_currency || wallet.user!.base_currency,
     rate:row?.rate || '',rate_date:row?.rate_date || localDate(),source:row?.source || ''})
   rateDialog.value = true
 }
+function swapRateCurrencies() {
+  const base = rate.base_currency
+  rate.base_currency = rate.quote_currency
+  rate.quote_currency = base
+  rate.rate = ''
+  error.value = ''
+}
+async function fetchRate() {
+  if (rateBusy.value || correction.value || rate.base_currency === rate.quote_currency || !rate.rate_date) return
+  const version = rateFormVersion
+  const { base_currency, quote_currency, rate_date } = rate
+  fetchingRate.value = true
+  error.value = ''
+  try {
+    const { data } = await api.get<Pick<Rate, 'rate' | 'rate_date' | 'source'>>('/exchange-rates/quote', {
+      params: { base_currency, quote_currency, day: rate_date },
+    })
+    if (!rateDialog.value || version !== rateFormVersion) return
+    Object.assign(rate, { rate: data.rate, rate_date: data.rate_date, source: data.source })
+    if (data.rate_date !== rate_date) {
+      ElMessage.info(t('settings.fetchedRateDate', { date: formatDate(data.rate_date, wallet.language) }))
+    }
+  } catch (err) {
+    if (rateDialog.value && version === rateFormVersion) error.value = errorMessage(err)
+  } finally {
+    fetchingRate.value = false
+  }
+}
 async function saveRate() {
+  if (rateBusy.value) return
   if (correction.value) {
     try { await confirm(t('settings.confirmRateCorrection')) }
     catch { return }
@@ -136,7 +170,7 @@ function setActive(user: User) {
   <div v-if="tab === 'profile'" class="settings-grid">
     <article class="panel"><div class="panel-heading"><h2>{{ t('settings.profile') }}</h2></div><form class="data-form panel-form" @submit.prevent="saveProfile">
       <label>{{ t('common.displayName') }}<input v-model.trim="profile.display_name" maxlength="120" required /></label>
-      <div class="form-grid"><label>{{ t('settings.defaultCurrency') }}<input v-model.trim="profile.base_currency" pattern="[A-Za-z]{3}" maxlength="3" class="currency-input" required /></label><label>{{ t('common.language') }}<select v-model="profile.language"><option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option></select></label></div>
+      <div class="form-grid"><label>{{ t('settings.defaultCurrency') }}<CurrencySelect v-model="profile.base_currency" :label="t('settings.defaultCurrency')" /></label><label>{{ t('common.language') }}<select v-model="profile.language"><option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option></select></label></div>
       <label class="check-label"><input v-model="wallet.dark" type="checkbox" />{{ t('settings.darkAppearance') }}</label><label class="check-label"><input v-model="wallet.hidden" type="checkbox" />{{ t('settings.hideAmounts') }}</label>
       <button class="button primary form-submit" :disabled="busy || wallet.savingProfile">{{ t('settings.saveProfile') }}</button>
     </form></article>
@@ -149,7 +183,7 @@ function setActive(user: User) {
 
   <article v-else-if="tab === 'rates'" class="panel">
     <div class="panel-heading"><div><h2>{{ t('settings.exchangeRateHistory') }}</h2><p>{{ t('settings.rateDescription') }}</p></div><button v-if="wallet.user?.is_admin" class="button primary compact" @click="openRate()"><Plus :size="17" />{{ t('settings.newRate') }}</button></div>
-    <div class="filter-bar panel-form"><label class="filter-label">{{ t('common.date') }}<input v-model="rateDay" type="date" /></label><label class="filter-label">{{ t('common.currency') }}<input v-model.trim="rateCurrency" maxlength="3" class="currency-input" /></label></div>
+    <div class="filter-bar panel-form"><label class="filter-label">{{ t('common.date') }}<input v-model="rateDay" type="date" /></label><label class="filter-label">{{ t('common.currency') }}<CurrencySelect v-model="rateCurrency" :label="t('common.currency')" :placeholder="t('common.allCurrencies')" compact clearable /></label></div>
     <div v-if="!rates.length" class="empty">{{ t('settings.noRatesInThisView') }}</div>
     <div v-else class="table-wrap"><table><thead><tr><th>{{ t('settings.pair') }}</th><th>{{ t('settings.rate') }}</th><th>{{ t('common.date') }}</th><th>{{ t('settings.source') }}</th><th>{{ t('settings.status') }}</th><th>{{ t('common.actions') }}</th></tr></thead><tbody><tr v-for="row in rates" :key="row.id">
       <td>{{ row.base_currency }} → {{ row.quote_currency }}</td><td>{{ wallet.hidden ? '••••' : row.rate }}</td><td>{{ formatDate(row.rate_date, wallet.language) }}</td><td>{{ row.source }}</td><td>{{ row.is_current ? t('settings.effective') : t('settings.superseded') }}</td><td><button v-if="row.is_current && wallet.user?.is_admin" class="icon-button" :title="t('settings.correctQuote')" @click="openRate(row)"><Pencil :size="16" /></button></td>
@@ -191,11 +225,43 @@ function setActive(user: User) {
   </article>
 
   <el-dialog v-model="rateDialog" :title="correction ? t('settings.correctExchangeRate') : t('settings.newRate')" width="min(520px, 94vw)">
-    <form class="data-form" @submit.prevent="saveRate">
-      <div class="form-grid"><label>{{ t('settings.baseCurrency') }}<input v-model.trim="rate.base_currency" class="currency-input" pattern="[A-Za-z]{3}" maxlength="3" :disabled="!!correction" required /></label><label>{{ t('settings.quoteCurrency') }}<input v-model.trim="rate.quote_currency" class="currency-input" pattern="[A-Za-z]{3}" maxlength="3" :disabled="!!correction" required /></label></div>
-      <div class="form-grid"><label>{{ t('settings.rate') }}<input v-model.trim="rate.rate" :type="wallet.hidden ? 'password' : 'text'" inputmode="decimal" required /></label><label>{{ t('common.date') }}<input v-model="rate.rate_date" type="date" :disabled="!!correction" required /></label></div>
-      <label>{{ t('settings.sourceOrCorrectionReason') }}<input v-model.trim="rate.source" maxlength="120" required /></label>
-      <p v-if="error" class="notice error" role="alert">{{ error }}</p><button class="button primary form-submit" :disabled="busy">{{ t('settings.saveRate') }}</button>
+    <form class="data-form rate-form" @submit.prevent="saveRate">
+      <div class="rate-summary">
+        <div>
+          <p class="rate-summary-base">{{ t('settings.rateEquals', { currency: currencyName(rate.base_currency) }) }}</p>
+          <p class="rate-summary-quote">
+            <strong>{{ rate.rate ? (wallet.hidden ? '••••' : rate.rate) : '—' }}</strong>
+            <span>{{ currencyName(rate.quote_currency) }}</span>
+          </p>
+        </div>
+        <button v-if="!correction" type="button" class="icon-button rate-swap" :disabled="rateBusy || rate.base_currency === rate.quote_currency"
+          :aria-label="t('settings.swapRateCurrencies')" :title="t('settings.swapRateCurrencies')" @click="swapRateCurrencies">
+          <ArrowDownUp :size="19" />
+        </button>
+      </div>
+      <div class="rate-rows">
+        <div class="rate-row">
+          <span class="rate-unit">1</span>
+          <CurrencySelect v-model="rate.base_currency" :label="t('settings.baseCurrency')" :disabled="rateBusy || !!correction" />
+        </div>
+        <div class="rate-row">
+          <input v-model.trim="rate.rate" :aria-label="t('settings.rate')" :type="wallet.hidden ? 'password' : 'text'"
+            inputmode="decimal" placeholder="—" :disabled="rateBusy" required />
+          <CurrencySelect v-model="rate.quote_currency" :label="t('settings.quoteCurrency')" :disabled="rateBusy || !!correction" />
+        </div>
+      </div>
+      <div class="form-grid rate-details">
+        <label>{{ t('common.date') }}<input v-model="rate.rate_date" type="date" :disabled="rateBusy || !!correction" required /></label>
+        <label>{{ t('settings.sourceOrCorrectionReason') }}<input v-model.trim="rate.source" maxlength="120" :disabled="rateBusy" required /></label>
+      </div>
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <div class="inline-actions">
+        <button v-if="!correction" type="button" class="button secondary" :aria-busy="fetchingRate"
+          :disabled="rateBusy || !rate.rate_date || rate.base_currency === rate.quote_currency" @click="fetchRate">
+          <Download :size="16" />{{ t(fetchingRate ? 'settings.fetchingRate' : 'settings.fetchRate') }}
+        </button>
+        <button class="button primary" :disabled="rateBusy">{{ t('settings.saveRate') }}</button>
+      </div>
     </form>
   </el-dialog>
   <el-dialog v-model="userDialog" :title="t('settings.addWorkspaceUser')" width="min(520px, 94vw)">
@@ -203,7 +269,7 @@ function setActive(user: User) {
       <label>{{ t('common.username') }}<input v-model.trim="newUser.username" required autocomplete="off" /></label>
       <label>{{ t('common.displayName') }}<input v-model.trim="newUser.display_name" maxlength="120" required /></label>
       <label>{{ t('common.password') }}<input v-model="newUser.password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required /></label>
-      <div class="form-grid"><label>{{ t('settings.userBaseCurrency') }}<input v-model.trim="newUser.base_currency" class="currency-input" maxlength="3" pattern="[A-Za-z]{3}" required /></label><label>{{ t('common.language') }}<select v-model="newUser.language"><option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option></select></label></div>
+      <div class="form-grid"><label>{{ t('settings.userBaseCurrency') }}<CurrencySelect v-model="newUser.base_currency" :label="t('settings.userBaseCurrency')" /></label><label>{{ t('common.language') }}<select v-model="newUser.language"><option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option></select></label></div>
       <p v-if="error" class="notice error" role="alert">{{ error }}</p><button class="button primary form-submit" :disabled="busy">{{ t('settings.createUser') }}</button>
     </form>
   </el-dialog>

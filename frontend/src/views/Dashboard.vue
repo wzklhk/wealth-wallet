@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CalendarDays, ChevronDown, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
+import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, localDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
@@ -42,7 +43,7 @@ function periodStart(value: string) {
 }
 watch([period, day], () => periodStart(period.value))
 async function load() {
-  if (!day.value || currency.value.length > 0 && currency.value.length !== 3) return
+  if (!day.value) return
   const id = ++request
   busy.value = true
   error.value = ''
@@ -156,7 +157,8 @@ function toggleLedger(id: number) {
         <option value="">{{ t('dashboard.allAccountTypes') }}</option>
         <option v-for="type in accountTypes" :key="type">{{ type }}</option>
       </select>
-      <label class="filter-label">{{ t('common.currency') }}<input v-model.trim="currency" maxlength="3" :placeholder="report?.currency || defaultCurrency" class="currency-input" /></label>
+      <label class="filter-label">{{ t('common.currency') }}<CurrencySelect v-model="currency" :label="t('common.currency')"
+        :placeholder="report?.currency || defaultCurrency" compact clearable /></label>
       <button v-if="accountId" class="button subtle compact" @click="accountId = undefined">{{ t('dashboard.clearAccountFilter') }}</button>
     </div>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>

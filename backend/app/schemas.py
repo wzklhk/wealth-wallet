@@ -123,12 +123,15 @@ class SnapshotBatch(Input):
     confirm_changes: bool = False
 
 
-class RateData(Input):
+class RateQuote(Input):
     base_currency: Currency
     quote_currency: Currency
     rate: Rate
     rate_date: date
     source: Name
+
+
+class RateData(RateQuote):
     correct_id: int | None = Field(default=None, gt=0)
     confirm_history_change: bool = False
 

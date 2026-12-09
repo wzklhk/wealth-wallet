@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
@@ -53,13 +54,68 @@ def quote(admin, base, target, value, day, **kwargs):
     }).json()
 
 
+def test_currency_names_are_available_during_setup(app):
+    with TestClient(app) as visitor:
+        assert not call(visitor, "GET", "/auth/status").json()["initialized"]
+        names = call(visitor, "GET", "/currencies/names").json()
+        assert names["USD"] == {"en": "US Dollar", "zh-CN": "美元"}
+
+
+def test_fetch_reference_rate_for_admin_without_saving(app, admin, monkeypatch):
+    calls = []
+
+    def connect(request, *, timeout):
+        calls.append((request.full_url, timeout))
+        return BytesIO(b'{"base":"USD","quote":"CNY","date":"2025-01-03","rate":7.1234567890123456}')
+
+    monkeypatch.setattr("app.services.rate_quotes.urlopen", connect)
+    path = "/exchange-rates/quote"
+    params = {"base_currency": "usd", "quote_currency": "CNY", "day": "2025-01-04"}
+    user(admin)
+    with TestClient(app, headers=HEADERS) as another:
+        call(another, "GET", path, status=401, params=params)
+        sign_in(another, "member")
+        call(another, "GET", path, status=403, params=params)
+    call(admin, "GET", path, status=422, params={**params, "quote_currency": "USD"})
+    call(admin, "GET", path, status=422, params={**params, "day": date.today() + timedelta(days=1)})
+    assert calls == []
+
+    result = call(admin, "GET", path, params=params).json()
+    assert calls == [("https://api.frankfurter.dev/v2/rate/USD/CNY?date=2025-01-04", 5)]
+    assert result == {"base_currency": "USD", "quote_currency": "CNY", "rate_date": "2025-01-03",
+                      "rate": "7.1234567890123456", "source": "Frankfurter"}
+    assert call(admin, "GET", "/exchange-rates").json() == []
+    saved = call(admin, "POST", "/exchange-rates", status=201, json=result).json()
+    assert {key: saved[key] for key in result} == result
+
+
+def test_reference_rate_handles_provider_failures(admin, monkeypatch):
+    path = "/exchange-rates/quote"
+    params = {"base_currency": "USD", "quote_currency": "CNY", "day": "2025-01-04"}
+
+    def no_quote(request, *, timeout):
+        raise HTTPError(request.full_url, 404, "Not found", None, BytesIO())
+
+    def unreachable(request, *, timeout):
+        raise URLError("unreachable")
+
+    monkeypatch.setattr("app.services.rate_quotes.urlopen", no_quote)
+    call(admin, "GET", path, status=404, params=params)
+    monkeypatch.setattr("app.services.rate_quotes.urlopen", unreachable)
+    call(admin, "GET", path, status=502, params=params)
+    for body in (b'not json', b'{"base":"EUR","quote":"CNY","date":"2025-01-03","rate":7}',
+                 b'{"base":"USD","quote":"CNY","date":"2025-01-05","rate":7}'):
+        monkeypatch.setattr("app.services.rate_quotes.urlopen", lambda *args, **kwargs: BytesIO(body))
+        call(admin, "GET", path, status=502, params=params)
+    assert call(admin, "GET", "/exchange-rates").json() == []
+
+
 def test_auth_setup_password_session_and_csrf(app, admin):
     with TestClient(app) as visitor, TestClient(app, headers=HEADERS) as another:
         assert call(visitor, "GET", "/auth/status").json()["initialized"]
         assert call(visitor, "GET", "/health").json()["status"] == "ok"
         call(visitor, "GET", "/ledgers", status=401)
         call(visitor, "GET", "/currencies", status=401)
-        call(visitor, "GET", "/currencies/names", status=401)
         call(visitor, "POST", "/auth/login", status=403, json={"username": "owner", "password": PASSWORD})
         call(another, "POST", "/auth/setup", status=409,
              json={"username": "other", "display_name": "Other", "password": PASSWORD})

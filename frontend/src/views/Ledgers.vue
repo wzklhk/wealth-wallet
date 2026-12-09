@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { Archive, ArrowUpRight, Layers3, Pencil, Plus, Settings2, Users } from 'lucide-vue-next'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
+import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, money } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
@@ -102,7 +103,7 @@ async function archive(row: Ledger) {
   <el-dialog v-model="open" :title="mode === 'prefs' ? t('ledgers.ledgerPreferences') : mode === 'members' ? t('ledgers.ledgerMembers') : selected ? t('ledgers.editLedger') : t('ledgers.newLedger')" width="min(540px, 94vw)">
     <form v-if="mode === 'form'" class="data-form" @submit.prevent="save">
       <label>{{ t('common.name') }}<input v-model.trim="fields.name" required maxlength="120" /></label>
-      <div class="form-grid"><label>{{ t('common.ledgerType') }}<input v-model.trim="fields.type" maxlength="120" list="ledger-types" /><datalist id="ledger-types"><option v-for="item in [...new Set(wallet.ledgers.map(row => row.type))].filter(Boolean)" :key="item" :value="item" /></datalist></label><label>{{ t('ledgers.baseCurrency') }}<input v-model.trim="fields.base_currency" required pattern="[A-Za-z]{3}" maxlength="3" class="currency-input" /></label></div>
+      <div class="form-grid"><label>{{ t('common.ledgerType') }}<input v-model.trim="fields.type" maxlength="120" list="ledger-types" /><datalist id="ledger-types"><option v-for="item in [...new Set(wallet.ledgers.map(row => row.type))].filter(Boolean)" :key="item" :value="item" /></datalist></label><label>{{ t('ledgers.baseCurrency') }}<CurrencySelect v-model="fields.base_currency" :label="t('ledgers.baseCurrency')" /></label></div>
       <div class="form-grid"><label>{{ t('ledgers.iconLabel') }}<input v-model.trim="fields.icon" maxlength="120" /></label><label>{{ t('ledgers.color') }}<input v-model="fields.color" type="color" /></label></div>
       <label>{{ t('common.description') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label>
       <button class="button primary form-submit" :disabled="busy">{{ t('ledgers.saveLedger') }}</button>

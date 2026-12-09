@@ -5,6 +5,7 @@ import { defaultLanguage, i18n, supportedLanguage } from './i18n'
 import type { Language, Ledger, User } from './types'
 
 type ProfileFields = Pick<User, 'display_name' | 'base_currency' | 'language'>
+type CurrencyNames = Record<string, Record<Language, string>>
 
 export const useWallet = defineStore('wallet', () => {
   const user = ref<User | null>(null)
@@ -20,6 +21,12 @@ export const useWallet = defineStore('wallet', () => {
   const guestLanguage = ref(savedLanguage ?? defaultLanguage)
   const language = computed(() => supportedLanguage(user.value?.language) ?? guestLanguage.value)
   const savingProfile = ref(false)
+  const currencyNames = ref<CurrencyNames>({})
+  const currencyOptions = computed(() => Object.entries(currencyNames.value).map(([code, names]) =>
+    ({ value: code, label: `${code} · ${names[language.value]}` })))
+  const loadingCurrencies = ref(false)
+  const currencyLoadFailed = ref(false)
+  let currencyRequest: Promise<void> | undefined
 
   watch(dark, value => {
     const root = document.documentElement
@@ -53,6 +60,20 @@ export const useWallet = defineStore('wallet', () => {
   async function refreshLedgers() {
     ledgers.value = (await api.get<Ledger[]>('/ledgers', { params: { include_archived: true } })).data
   }
+  function loadCurrencies() {
+    if (!currencyRequest) {
+      loadingCurrencies.value = true
+      currencyLoadFailed.value = false
+      currencyRequest = api.get<CurrencyNames>('/currencies/names')
+        .then(({ data }) => { currencyNames.value = data })
+        .catch(() => { currencyLoadFailed.value = true })
+        .finally(() => {
+          if (currencyLoadFailed.value) currencyRequest = undefined
+          loadingCurrencies.value = false
+        })
+    }
+    return currencyRequest
+  }
   async function saveProfile(fields: ProfileFields | Pick<ProfileFields, 'language'>) {
     const account = user.value
     if (!account || savingProfile.value) return false
@@ -78,5 +99,6 @@ export const useWallet = defineStore('wallet', () => {
     ledgers.value = []
   }
   return { user, initialized, canRegister, setupTokenRequired, defaultCurrency, ledgers, dark, hidden, language,
-    guestLanguage, savingProfile, bootstrap, refreshLedgers, saveProfile, logout }
+    guestLanguage, savingProfile, currencyNames, currencyOptions, loadingCurrencies, currencyLoadFailed,
+    bootstrap, refreshLedgers, loadCurrencies, saveProfile, logout }
 })
