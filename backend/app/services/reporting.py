@@ -120,16 +120,16 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
     all_rows: list = []
     for account, snapshot in db.execute(query.order_by(Account.sort_order, Account.id)):
         row = {"id": account.id, "ledger_id": account.ledger_id, "name": account.name,
-               "balance_type": account.balance_type, "currency": account.currency, "type": account.type,
+               "balance_type": account.balance_type, "currency": None, "type": account.type,
                "institution": account.institution, "is_investable": account.is_investable,
                "snapshot_date": None, "original": None, "converted": None, "rate": None, "rate_path": [],
                "status": "MISSING", "issue": "MISSING_SNAPSHOT"}
         if snapshot:
-            if account.currency not in factors:
-                factors[account.currency] = rates.factor(account.currency, code)
-            rate, path = factors[account.currency]
+            if snapshot.currency not in factors:
+                factors[snapshot.currency] = rates.factor(snapshot.currency, code)
+            rate, path = factors[snapshot.currency]
             original = as_major(snapshot.balance, snapshot.currency)
-            row.update(snapshot_date=snapshot.snapshot_date, original=decimal_text(original),
+            row.update(currency=snapshot.currency, snapshot_date=snapshot.snapshot_date, original=decimal_text(original),
                        status="UPDATED" if snapshot.snapshot_date == day else "CARRIED_FORWARD",
                        issue="MISSING_RATE" if rate is None else None, rate_path=path)
             if rate is not None:
@@ -242,7 +242,7 @@ def asset_allocations(report: dict) -> dict:
         "ledger_type": lambda row: ledgers[row["ledger_id"]]["type"],
         "account": lambda row: row["name"],
         "account_type": lambda row: row["type"],
-        "currency": lambda row: row["currency"],
+        "currency": lambda row: row["currency"] or "",
         "institution": lambda row: row["institution"],
         "investable": lambda row: "INVESTABLE" if row["is_investable"] else "NON_INVESTABLE",
     }

@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
 
-from ..models import Account, FinancialRecord, Ledger, Membership, Snapshot, User
+from ..models import Account, Ledger, Membership, Snapshot, User
 from ..schemas import AccountData, Archive, LedgerData, LedgerPreferences, MemberData, NewAccount
 from ..security import DB, OWNERS, WRITERS, Viewer, account_access, ledger_access, other_active_owners
 from ..services.entries import add_account, add_ledger, latest_snapshot, money_values, values
@@ -165,13 +165,10 @@ def edit_account(account_id: int, item: AccountData, db: DB, user: Viewer):
     if row.is_archived:
         raise HTTPException(409, "Archived account")
     first = db.scalar(select(Snapshot).where(Snapshot.account_id == row.id).order_by(Snapshot.snapshot_date).limit(1))
-    if first and (item.currency != row.currency or item.balance_type != row.balance_type):
-        raise HTTPException(409, "Currency and balance type are locked after the first snapshot")
+    if first and item.balance_type != row.balance_type:
+        raise HTTPException(409, "Balance type is locked after the first snapshot")
     if item.opened_on and (item.opened_on > date.today() or (first and item.opened_on > first.snapshot_date)):
         raise HTTPException(422, "Opening date must precede existing snapshots and cannot be in the future")
-    if item.currency != row.currency:
-        if db.scalar(select(FinancialRecord.id).where(FinancialRecord.account_id == row.id).limit(1)):
-            raise HTTPException(409, "Currency is locked for accounts linked to financial records")
     for key, value in item.model_dump().items():
         setattr(row, key, value)
     db.commit()

@@ -7,12 +7,12 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 
 from .config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE
 
-CURRENCIES = get_global("all_currencies")
+CURRENCIES = frozenset(get_global("all_currencies")) - {"XXX"}
 
 
 def validate_currency(value: str) -> str:
     code = value.upper()
-    if code not in CURRENCIES or code == "XXX":
+    if code not in CURRENCIES:
         raise ValueError("Unsupported ISO 4217 currency")
     return code
 
@@ -93,7 +93,6 @@ class AccountData(Input):
     name: Name
     type: ShortText = ""
     balance_type: BalanceType = "ASSET"
-    currency: Currency = "CNY"
     institution: ShortText = ""
     description: Description = ""
     icon: ShortText = ""
@@ -115,6 +114,7 @@ class SnapshotData(Input):
     account_id: int = Field(gt=0)
     snapshot_date: date
     balance: Amount = Field(ge=0)
+    currency: Currency
     notes: Description = ""
 
 

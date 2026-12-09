@@ -3,7 +3,7 @@ from io import BytesIO
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from app.maintenance import restore
 from app.services.workbooks import xlsx_bytes
@@ -41,8 +41,9 @@ def member(admin, ledger_id, role, username="member"):
     return call(admin, "PUT", f"/ledgers/{ledger_id}/members/{username}", json={"role": role})
 
 
-def snapshot(account_id, amount, day=None):
-    return {"account_id": account_id, "balance": str(amount), "snapshot_date": (day or date.today()).isoformat()}
+def snapshot(account_id, amount, day=None, *, currency="CNY"):
+    return {"account_id": account_id, "balance": str(amount), "currency": currency,
+            "snapshot_date": (day or date.today()).isoformat()}
 
 
 def quote(admin, base, target, value, day, **kwargs):
@@ -57,6 +58,8 @@ def test_auth_setup_password_session_and_csrf(app, admin):
         assert call(visitor, "GET", "/auth/status").json()["initialized"]
         assert call(visitor, "GET", "/health").json()["status"] == "ok"
         call(visitor, "GET", "/ledgers", status=401)
+        call(visitor, "GET", "/currencies", status=401)
+        call(visitor, "GET", "/currencies/names", status=401)
         call(visitor, "POST", "/auth/login", status=403, json={"username": "owner", "password": PASSWORD})
         call(another, "POST", "/auth/setup", status=409,
              json={"username": "other", "display_name": "Other", "password": PASSWORD})
@@ -122,7 +125,9 @@ def test_roles_scope_reports_editing_and_export(app, admin):
         call(another, "GET", "/analytics", status=404, params={"ledger_id": private})
         call(another, "GET", "/exports/json", status=404, params={"ledger_id": private})
         call(another, "POST", "/backups", status=403)
-        call(another, "POST", "/snapshots/batch", status=403, json={"items": [snapshot(savings, 260)]})
+        call(another, "POST", "/snapshots/batch", status=403, json={
+            "items": [snapshot(savings, 250, currency="USD")], "confirm_changes": True,
+        })
         call(another, "PUT", f"/ledgers/{shared}/preferences", json={"include_in_total": False})
         assert call(another, "GET", "/dashboard").json()["net_worth"] == "0.00"
         result = call(another, "GET", "/dashboard", params=[("ledger_id", shared), ("ledger_id", shared)]).json()
@@ -131,7 +136,7 @@ def test_roles_scope_reports_editing_and_export(app, admin):
         member(admin, shared, "EDITOR")
         assert [row["id"] for row in call(another, "GET", "/snapshots/draft", params={"day": today}).json()] == [savings]
         call(another, "POST", "/snapshots/batch", json={
-            "items": [snapshot(savings, 270, today - timedelta(days=1))],
+            "items": [snapshot(savings, 270, today - timedelta(days=1), currency="USD")],
         })
         call(another, "PUT", f"/ledgers/{shared}/members/owner", status=403, json={"role": "VIEWER"})
         call(admin, "PUT", f"/ledgers/{shared}/members/owner", status=409, json={"role": "VIEWER"})
@@ -158,22 +163,85 @@ def test_snapshot_batch_rollback_history_preview_and_archive(admin):
     call(admin, "POST", "/snapshots/batch", json={"items": [snapshot(cash, "120.20")]})
     call(admin, "POST", "/snapshots/batch", status=409, json={"items": [snapshot(cash, "125.20")]})
     call(admin, "POST", "/snapshots/batch", json={"items": [snapshot(cash, "125.20")], "confirm_changes": True})
-    call(admin, "PUT", f"/accounts/{cash}", status=409, json={"name": "Checking", "currency": "USD"})
+    call(admin, "PUT", f"/accounts/{cash}", status=409, json={"name": "Checking", "balance_type": "LIABILITY"})
+    call(admin, "PUT", f"/accounts/{cash}", status=422, json={"name": "Checking", "currency": "USD"})
     call(admin, "POST", f"/accounts/{cash}/archive", status=409, json={})
     call(admin, "POST", f"/accounts/{cash}/archive", json={"confirm_nonzero": True})
     assert call(admin, "GET", "/dashboard", params={"day": prev}).json()["net_worth"] == "80.05"
     assert call(admin, "GET", "/dashboard", params={"day": current}).json()["net_worth"] == "-20.00"
     missing = call(admin, "GET", "/dashboard", params={"day": prev - timedelta(days=1)}).json()
     assert missing["net_worth"] is None and all(row["issue"] == "MISSING_SNAPSHOT" for row in missing["accounts"])
+    assert all(row["currency"] is None for row in missing["accounts"])
+
+
+def test_snapshot_currency_changes_and_historical_valuation(admin):
+    day = date.today() - timedelta(days=1)
+    prev = day - timedelta(days=1)
+    book = ledger(admin)
+    cash = account(admin, book)
+    assert "currency" not in call(admin, "GET", f"/accounts/{cash}").json()
+    currencies = call(admin, "GET", "/currencies").json()
+    assert currencies == sorted(set(currencies))
+    assert {"CNY", "USD", "JPY", "HKD", "EUR"} <= set(currencies)
+    assert "XXX" not in currencies
+    names = call(admin, "GET", "/currencies/names").json()
+    assert list(names) == currencies
+    for code, translations in names.items():
+        assert set(translations) == {"en", "zh-CN"}
+        assert all(name and name != code for name in translations.values())
+    if "XAD" in names:
+        assert names["XAD"]["en"] == "Arab Accounting Dinar"
+    first = snapshot(cash, "10.00", prev, currency="usd")
+    call(admin, "POST", "/snapshots/batch", status=422,
+         json={"items": [{key: value for key, value in first.items() if key != "currency"}]})
+    call(admin, "POST", "/snapshots/batch", status=422, json={"items": [{**first, "currency": "XXX"}]})
+    assert call(admin, "POST", "/snapshots/batch", json={"items": [first]}).json()[0]["currency"] == "USD"
+    quote(admin, "USD", "CNY", "7", prev)
+    quote(admin, "USD", "CNY", "7", day)
+    quote(admin, "JPY", "CNY", "0.05", day)
+    draft = call(admin, "GET", "/snapshots/draft", params={"day": day}).json()[0]
+    assert draft["ledger_base_currency"] == "CNY" and draft["previous"]["currency"] == "USD"
+    assert draft["current"] is None
+
+    second = snapshot(cash, "800", day, currency="JPY")
+    planned = call(admin, "POST", "/snapshots/preview", json={"items": [second]}).json()
+    assert planned["changes"] == [{"id": cash, "change": None}]
+    assert planned["ledgers"][0]["net_worth"] == "40.00"
+    assert call(admin, "GET", "/accounts").json()[0]["latest"]["currency"] == "USD"
+    call(admin, "POST", "/snapshots/batch", json={"items": [second]})
+    old = call(admin, "GET", "/dashboard", params={"day": prev}).json()
+    latest = call(admin, "GET", "/dashboard").json()
+    assert old["net_worth"] == "70.00" and old["accounts"][0]["currency"] == "USD"
+    assert latest["net_worth"] == "40.00" and latest["accounts"][0]["currency"] == "JPY"
+    assert latest["accounts"][0]["status"] == "CARRIED_FORWARD"
+    assert latest["allocations"]["currency"] == [{"name": "JPY", "amount": "40.00"}]
+
+    same_amount = {**first, "currency": "CNY"}
+    call(admin, "POST", "/snapshots/batch", status=409, json={"items": [same_amount]})
+    call(admin, "POST", "/snapshots/batch", status=422, json={"confirm_changes": True, "items": [
+        same_amount, {**second, "balance": "800.10"},
+    ]})
+    assert call(admin, "GET", "/dashboard", params={"day": prev}).json()["net_worth"] == "70.00"
+    call(admin, "POST", "/snapshots/batch", json={"items": [same_amount], "confirm_changes": True})
+    assert call(admin, "GET", "/dashboard", params={"day": prev}).json()["net_worth"] == "10.00"
+    assert call(admin, "GET", "/dashboard").json()["net_worth"] == "40.00"
+
+    record = {"ledger_id": book, "account_id": cash, "record_type": "EXPENSE", "granularity": "TRANSACTION",
+              "record_date": day.isoformat(), "amount": "5.50", "currency": "USD"}
+    assert call(admin, "POST", "/financial-records", status=201, json=record).json()["currency"] == "USD"
+    other = ledger(admin, "Other")
+    call(admin, "POST", "/financial-records", status=422, json={**record, "ledger_id": other})
 
 
 def test_fx_direct_inverse_cross_precision_and_provenance(admin):
     book = ledger(admin)
-    foreign = account(admin, book, "USD", currency="USD", is_investable=True)
-    debt = account(admin, book, "JPY", currency="JPY", balance_type="LIABILITY")
+    foreign = account(admin, book, "USD", is_investable=True)
+    debt = account(admin, book, "JPY", balance_type="LIABILITY")
     prev = date.today() - timedelta(days=1)
-    call(admin, "POST", "/snapshots/batch", status=422, json={"items": [snapshot(debt, "1.5", prev)]})
-    call(admin, "POST", "/snapshots/batch", json={"items": [snapshot(foreign, "10.05", prev), snapshot(debt, "100", prev)]})
+    call(admin, "POST", "/snapshots/batch", status=422, json={"items": [snapshot(debt, "1.5", prev, currency="JPY")]})
+    call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(foreign, "10.05", prev, currency="USD"), snapshot(debt, "100", prev, currency="JPY"),
+    ]})
     first = quote(admin, "USD", "EUR", "0.8", prev)
     quote(admin, "EUR", "CNY", "9.00", prev)
     quote(admin, "CNY", "JPY", "20", prev)
@@ -226,7 +294,10 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     content = {
         "Ledgers": [{"ledger_key": "l", "name": "=Literal Ledger"}],
         "Accounts": [{"ledger_key": "l", "account_key": "a", "name": "Cash"}],
-        "Account Snapshots": [{"account_key": "a", "snapshot_date": day, "balance": "120.05"}],
+        "Account Snapshots": [
+            {"account_key": "a", "snapshot_date": day, "balance": "120.05", "currency": "USD"},
+            {"account_key": "a", "snapshot_date": day - timedelta(days=1), "balance": "135", "currency": "JPY"},
+        ],
     }
 
     def upload(data, preview):
@@ -235,18 +306,48 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
 
     assert not upload(content, "true")["saved"]
     assert not call(admin, "GET", "/ledgers").json()
-    invalid = {**content, "Account Snapshots": [{"account_key": "a", "snapshot_date": day, "balance": "120.005"}]}
+    invalid = {**content, "Account Snapshots": [
+        {"account_key": "a", "snapshot_date": day, "balance": "120.005", "currency": "USD"},
+    ]}
     issues = upload(invalid, "false")
     assert issues["errors"] and not call(admin, "GET", "/ledgers").json()
     assert upload(content, "false")["saved"]
-    assert upload(content, "false")["counts"]["Account Snapshots"]["existing"] == 1
-    assert len(call(admin, "GET", "/snapshots").json()) == 1
+    assert upload(content, "false")["counts"]["Account Snapshots"]["existing"] == 2
+    snapshots = call(admin, "GET", "/snapshots").json()
+    assert [(row["currency"], row["balance"]) for row in snapshots] == [("USD", "120.05"), ("JPY", "135")]
     result = call(admin, "GET", "/exports/xlsx")
     workbook = load_workbook(BytesIO(result.content), data_only=False)
     literal = workbook["Ledgers"]["B2"]
     assert literal.value == "=Literal Ledger" and literal.data_type == "s"
     assert len(workbook.sheetnames) == 8
+    assert "currency" not in [cell.value for cell in workbook["Accounts"][1]]
+    snapshot_rows = list(workbook["Account Snapshots"].values)
+    currency = snapshot_rows[0].index("currency")
+    assert [row[currency] for row in snapshot_rows[1:]] == ["JPY", "USD"]
     assert load_workbook(BytesIO(call(admin, "GET", "/imports/template").content)).sheetnames == workbook.sheetnames[:5]
+    export = call(admin, "GET", "/exports/json").json()
+    assert "currency" not in export["Accounts"][0]
+    assert [row["currency"] for row in export["Account Snapshots"]] == ["JPY", "USD"]
+
+
+def test_import_legacy_workbook_uses_account_currency(admin):
+    book = Workbook()
+    book.remove(book.active)
+    day = date.today()
+    for name, rows in {
+        "Ledgers": [("ledger_key", "name"), ("l", "Legacy")],
+        "Accounts": [("account_key", "ledger_key", "name", "currency"), ("a", "l", "Cash", "JPY")],
+        "Account Snapshots": [("account_key", "snapshot_date", "balance"), ("a", day, "120")],
+    }.items():
+        sheet = book.create_sheet(name)
+        for row in rows:
+            sheet.append(row)
+    content = BytesIO()
+    book.save(content)
+    imported = call(admin, "POST", "/imports", data={"preview": "false"},
+                    files={"file": ("legacy.xlsx", content.getvalue())}).json()
+    assert imported["saved"], imported["errors"]
+    assert call(admin, "GET", "/snapshots").json()[0]["currency"] == "JPY"
 
 
 def test_csv_rate_field_mapping(admin):

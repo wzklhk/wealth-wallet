@@ -2,8 +2,8 @@ export function localDate(value = new Date()) {
   return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-')
 }
 
-export function money(value: string | null | undefined, currency: string, locale: string, hide = false) {
-  if (value === null || value === undefined) return '—'
+export function money(value: string | null | undefined, currency: string | null | undefined, locale: string, hide = false) {
+  if (value === null || value === undefined || !currency) return '—'
   if (hide) return '••••'
   // ECMA-402 formats decimal strings exactly in modern browsers.
   const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })

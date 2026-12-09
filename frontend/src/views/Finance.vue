@@ -52,10 +52,6 @@ function edit(row?: FinancialRecord) {
     description:row?.description || ''})
   formError.value = ''; open.value = true
 }
-function accountChanged() {
-  const account = accounts.value.find(row => row.id === fields.account_id)
-  if (account) fields.currency = account.currency
-}
 async function save() {
   busy.value = true; formError.value = ''
   try {
@@ -88,7 +84,7 @@ async function remove(row: FinancialRecord) {
     <form class="data-form" @submit.prevent="save">
       <div class="form-grid"><label>{{ t('common.ledger') }}<select v-model="fields.ledger_id" :disabled="!!editing" @change="fields.account_id = null; fields.currency = names.get(fields.ledger_id)?.base_currency || fields.currency"><option v-for="row in wallet.ledgers.filter(item => item.id === fields.ledger_id || writable.includes(item))" :key="row.id" :value="row.id">{{ row.name }}</option></select></label><label>{{ t('finance.mode') }}<select v-model="fields.granularity"><option v-for="value in ['MONTHLY','TRANSACTION']" :key="value" :value="value">{{ enumLabel(value) }}</option></select></label></div>
       <div class="form-grid"><label>{{ t('common.date') }}<input :type="fields.granularity === 'MONTHLY' ? 'month' : 'date'" :value="fields.granularity === 'MONTHLY' ? fields.record_date.slice(0,7) : fields.record_date.length === 7 ? fields.record_date + '-01' : fields.record_date" required @input="fields.record_date = ($event.target as HTMLInputElement).value" /></label><label>{{ t('common.type') }}<select v-model="fields.record_type"><option v-for="type in kinds" :key="type" :value="type">{{ enumLabel(type) }}</option></select></label></div>
-      <label v-if="fields.granularity === 'TRANSACTION'">{{ t('finance.optionalAccount') }}<select v-model="fields.account_id" @change="accountChanged"><option :value="null">—</option><option v-for="row in accounts" :key="row.id" :value="row.id">{{ row.name }} · {{ row.currency }}</option></select></label>
+      <label v-if="fields.granularity === 'TRANSACTION'">{{ t('finance.optionalAccount') }}<select v-model="fields.account_id"><option :value="null">—</option><option v-for="row in accounts" :key="row.id" :value="row.id">{{ row.name }}</option></select></label>
       <div class="form-grid"><label>{{ t('common.amount') }}<input v-model.trim="fields.amount" :type="wallet.hidden ? 'password' : 'text'" inputmode="decimal" required /></label><label>{{ t('common.currency') }}<input v-model.trim="fields.currency" class="currency-input" pattern="[A-Za-z]{3}" maxlength="3" required /></label></div>
       <label>{{ t('common.category') }}<input v-model.trim="fields.category" maxlength="120" /></label><label>{{ t('common.notes') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label>
       <p v-if="formError" class="notice error" role="alert">{{ formError }}</p><button class="button primary form-submit" :disabled="busy">{{ t('finance.saveRecord') }}</button>

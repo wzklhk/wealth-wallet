@@ -1,21 +1,41 @@
 from datetime import date
 
+from babel.numbers import get_currency_name
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from ..models import Account, ExchangeRate, FinancialRecord, Ledger, Membership, Snapshot, now
-from ..schemas import Currency, RateData, RecordData, SnapshotBatch
+from ..schemas import CURRENCIES, Currency, Language, RateData, RecordData, SnapshotBatch
 from ..security import Admin, DB, WRITERS, Viewer, account_access, ledger_access
 from ..services.entries import latest_snapshot, money_values, record_fields, save_rate, save_snapshot, values
 
 router = APIRouter(tags=["Snapshots, exchange rates and financial records"])
 
 
+@router.get("/currencies")
+def currencies(_user: Viewer) -> list[str]:
+    return sorted(CURRENCIES)
+
+
+@router.get("/currencies/names")
+def currency_names(_user: Viewer) -> dict[str, dict[Language, str]]:
+    names = {}
+    for code in sorted(CURRENCIES):
+        english = get_currency_name(code, locale="en")
+        chinese = get_currency_name(code, locale="zh_CN")
+        # ISO 4217 amendment 179 added XAD before Babel included its display names.
+        if code == "XAD":
+            english = "Arab Accounting Dinar" if english == code else english
+            chinese = "阿拉伯记账第纳尔" if chinese == code else chinese
+        names[code] = {"en": english, "zh-CN": chinese if chinese != code else english}
+    return names
+
+
 @router.get("/snapshots/draft")
 def snapshot_draft(db: DB, user: Viewer, day: date):
     if day > date.today():
         raise HTTPException(422, "Snapshot date cannot be in the future")
-    query = select(Account, Ledger.name).select_from(Account).join(Ledger, Ledger.id == Account.ledger_id).join(
+    query = select(Account, Ledger.name, Ledger.base_currency).select_from(Account).join(Ledger, Ledger.id == Account.ledger_id).join(
         Membership, Membership.ledger_id == Ledger.id,
     ).where(
         Membership.user_id == user.id, Membership.role.in_(WRITERS),
@@ -24,10 +44,10 @@ def snapshot_draft(db: DB, user: Viewer, day: date):
         (Ledger.archived_at.is_(None) | (Ledger.archived_at > day)),
     ).order_by(Membership.sort_order, Ledger.name, Account.sort_order, Account.id)
     result = []
-    for account, ledger in db.execute(query):
+    for account, ledger_name, ledger_base_currency in db.execute(query):
         previous = latest_snapshot(db, account.id, day, previous=True)
         current = latest_snapshot(db, account.id, day)
-        result.append({**values(account), "ledger_name": ledger,
+        result.append({**values(account), "ledger_name": ledger_name, "ledger_base_currency": ledger_base_currency,
                        "previous": money_values(previous) if previous else None,
                        "current": money_values(current) if current and current.snapshot_date == day else None})
     return result

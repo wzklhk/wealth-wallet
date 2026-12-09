@@ -67,7 +67,7 @@ watch(report, value => {
 api.get<Account[]>('/accounts', { params: { include_archived: true } })
   .then(result => { accountTypes.value = [...new Set(result.data.map(item => item.type).filter(Boolean))].sort() })
   .catch(() => {})
-const fmt = (value: string | null | undefined, code = report.value?.currency || defaultCurrency.value) =>
+const fmt = (value: string | null | undefined, code: string | null = report.value?.currency || defaultCurrency.value) =>
   money(value, code, wallet.language, wallet.hidden)
 const pct = (value: string | null | undefined) => percentage(value, wallet.language, wallet.hidden)
 const history = computed(() => report.value?.history || [])
@@ -165,7 +165,7 @@ function toggleLedger(id: number) {
       <div v-if="report.issues.length || report.missing_rates.length" class="notice warning">
         <CircleAlert :size="18" /><details><summary>{{ t('dashboard.incompleteValues') }} · {{ report.issues.length + report.missing_rates.length }}</summary>
           <ul>
-            <li v-for="item in report.issues" :key="item.account_id">{{ item.account }} · {{ enumLabel(item.issue) }} · {{ item.currency }}{{ item.issue === 'MISSING_RATE' ? ' → ' + item.target_currency : '' }} · {{ formatDate(item.date, wallet.language) }}</li>
+            <li v-for="item in report.issues" :key="item.account_id">{{ item.account }} · {{ enumLabel(item.issue) }}<span v-if="item.issue === 'MISSING_RATE'"> · {{ item.currency }} → {{ item.target_currency }}</span> · {{ formatDate(item.date, wallet.language) }}</li>
             <li v-for="item in report.missing_rates" :key="'record' + item.record_id">{{ t('dashboard.financialRecord') }} #{{ item.record_id }} · {{ item.currency }} → {{ item.target_currency }} · {{ formatDate(item.date, wallet.language) }}</li>
           </ul>
         </details>
@@ -200,7 +200,7 @@ function toggleLedger(id: number) {
           </button>
           <div v-if="openLedgerIds.includes(ledger.id)" class="table-wrap nested-table">
             <table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('dashboard.originalBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('dashboard.snapshot') }}</th><th>{{ t('dashboard.rateSource') }}</th></tr></thead>
-              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink><small>{{ enumLabel(item.balance_type) }}</small></td><td>{{ fmt(item.original, item.currency) }}</td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
+              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink><small>{{ enumLabel(item.balance_type) }}</small></td><td>{{ fmt(item.original, item.currency) }}<small v-if="item.currency">{{ item.currency }}</small></td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
             </table>
           </div>
         </div>

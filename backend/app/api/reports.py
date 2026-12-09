@@ -83,11 +83,12 @@ def preview(item: SnapshotBatch, db: DB, user: Viewer):
     with db.begin_nested() as savepoint:
         changes = []
         for row in item.items:
-            account = account_access(db, user, row.account_id)
-            prior = latest_snapshot(db, account.id, day, previous=True)
-            changes.append({"id": row.account_id,
-                            "change": decimal_text(row.balance - as_major(prior.balance, prior.currency)) if prior else None})
             save_snapshot(db, user, row, confirm=True)
+            prior = latest_snapshot(db, row.account_id, day, previous=True)
+            change = None
+            if prior and prior.currency == row.currency:
+                change = decimal_text(row.balance - as_major(prior.balance, prior.currency))
+            changes.append({"id": row.account_id, "change": change})
         summaries = []
         for ledger, member in ledgers:
             result = valuation(db, [(ledger, member)], day, ledger.base_currency)

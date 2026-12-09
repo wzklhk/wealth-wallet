@@ -62,7 +62,6 @@ class Account(Timestamped, Base):
     name: Mapped[str]
     type: Mapped[str]
     balance_type: Mapped[str]
-    currency: Mapped[str]
     institution: Mapped[str]
     description: Mapped[str]
     icon: Mapped[str]

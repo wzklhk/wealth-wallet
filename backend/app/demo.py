@@ -36,12 +36,12 @@ def seed(db: Session, password: str, language: str):
             ledgers[name] = add_ledger(db, user, LedgerData(name=name, color=color, base_currency="CNY"))
         account = add_account(db, user, ledgers[name].id, AccountData(
             name=name_zh if language == "zh-CN" else name_en,
-            type=type_zh if language == "zh-CN" else type_en, currency=currency,
+            type=type_zh if language == "zh-CN" else type_en,
             balance_type=balance_type, opened_on=periods[0][0], is_investable=type_en == "Funds",
         ))
         for index, (_, day) in enumerate(periods):
             value = Decimal(amount) * Decimal([80, 84, 82, 91, 93, 98, 100][index]) / 100
-            save_snapshot(db, user, SnapshotData(account_id=account.id, snapshot_date=day, balance=value))
+            save_snapshot(db, user, SnapshotData(account_id=account.id, snapshot_date=day, balance=value, currency=currency))
     for _, day in periods:
         save_rate(db, RateData(base_currency="USD", quote_currency="CNY", rate_date=day,
                                rate=Decimal("7.19"), source="Demo sample"))

@@ -10,7 +10,7 @@ export interface Ledger extends LedgerFields {
   include_in_total: boolean; is_hidden: boolean; sort_order: number; updated_at: string
 }
 export interface AccountFields {
-  name: string; type: string; balance_type: 'ASSET' | 'LIABILITY'; currency: string
+  name: string; type: string; balance_type: 'ASSET' | 'LIABILITY'
   institution: string; description: string; icon: string; color: string; sort_order: number
   is_investable: boolean; opened_on: string | null
 }
@@ -19,13 +19,14 @@ export interface Account extends AccountFields {
 }
 export interface Snapshot { id: number; account_id: number; snapshot_date: string; balance: string; currency: string; notes: string }
 export interface Draft extends AccountFields {
-  id: number; ledger_id: number; ledger_name: string; current: Snapshot | null; previous: Snapshot | null
+  id: number; ledger_id: number; ledger_name: string; ledger_base_currency: string
+  current: Snapshot | null; previous: Snapshot | null
 }
 export interface RateStep {
   id: number; rate_date: string; source: string; base_currency: string; quote_currency: string; rate: string; inverse: boolean
 }
 export interface Position {
-  id: number; ledger_id: number; name: string; currency: string; balance_type: string; type: string; institution: string
+  id: number; ledger_id: number; name: string; currency: string | null; balance_type: string; type: string; institution: string
   original: string | null; converted: string | null; rate: string | null; rate_path: RateStep[]
   snapshot_date: string | null; status: string; issue: string | null
 }
@@ -42,7 +43,7 @@ export interface History {
 export interface Report extends Totals {
   date: string; currency: string; history: History[]; ledgers: LedgerTotals[]; accounts: Position[]
   allocations: Record<string, Array<{name: string; amount: string | null}>>
-  issues: Array<{account_id: number; account: string; currency: string; target_currency: string; date: string; issue: string}>
+  issues: Array<{account_id: number; account: string; currency: string | null; target_currency: string; date: string; issue: string}>
   missing_rates: Array<{record_id: number; currency: string; target_currency: string; date: string}>
   recorded_income: string | null; recorded_expense: string | null; recorded_investment_pl: string | null
   estimated_expense: string | null; unexplained_difference: string | null

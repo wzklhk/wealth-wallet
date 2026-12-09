@@ -220,9 +220,11 @@ tbody tr:last-child td { border-bottom: 0; }
 td a { color: var(--accent); font-weight: 680; }
 td a:hover { text-decoration: underline; }
 td small:empty { display: none; }
-td input { width: 100%; min-width: 108px !important; }
+td > input { width: 100%; min-width: 108px; }
 .snapshot-table { min-width: 680px; }
 .snapshot-table td:has([data-balance-input]) { width: 21%; }
+.snapshot-currency { width: 100px; --el-component-size: 40px; }
+.snapshot-currency input.el-select__input { padding: 0; border: 0; box-shadow: none; background: transparent; }
 .nested-table { padding-bottom: 5px; }
 .empty { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 154px; padding: 21px; text-align: center; color: var(--muted); }
 .loading-screen { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 11px; }

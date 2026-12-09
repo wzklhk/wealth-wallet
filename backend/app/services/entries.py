@@ -58,18 +58,19 @@ def save_snapshot(db: Session, user: User, item: SnapshotData, *, confirm=False)
         raise HTTPException(422, "Snapshot date is outside the account's lifetime")
     if (account.archived_at and day >= account.archived_at) or (ledger.archived_at and day >= ledger.archived_at):
         raise HTTPException(409, "Snapshot date falls on or after the archive date")
-    amount = as_minor(item.balance, account.currency)
+    amount = as_minor(item.balance, item.currency)
     row = db.scalar(select(Snapshot).where(Snapshot.account_id == account.id, Snapshot.snapshot_date == day))
     if row:
-        if row.balance == amount and row.notes == item.notes:
+        if row.balance == amount and row.currency == item.currency and row.notes == item.notes:
             return row
         if not confirm:
             raise HTTPException(409, "Confirm changes to existing snapshots. Historical reports will recalculate.")
         row.balance = amount
+        row.currency = item.currency
         row.notes = item.notes
     else:
         row = Snapshot(account_id=account.id, snapshot_date=day, balance=amount,
-                       currency=account.currency, notes=item.notes, created_by=user.id)
+                       currency=item.currency, notes=item.notes, created_by=user.id)
         db.add(row)
     db.flush()
     return row
@@ -117,8 +118,8 @@ def record_fields(db: Session, user: User, item: RecordData, *, exclude_id: int 
         raise HTTPException(409, "Record date falls on or after the archive date")
     if item.account_id:
         account = account_access(db, user, item.account_id, roles=WRITERS)
-        if account.ledger_id != ledger.id or account.currency != item.currency:
-            raise HTTPException(422, "Record account must belong to the ledger and match the currency")
+        if account.ledger_id != ledger.id:
+            raise HTTPException(422, "Record account must belong to the ledger")
     if item.amount < 0 and item.record_type != "ADJUSTMENT":
         raise HTTPException(422, "Enter a nonnegative amount for this record type")
     data = item.model_dump()

@@ -71,9 +71,11 @@ def worksheet_rows(name, rows, mapping):
         return
     names = [str(value).strip() if value is not None else "" for value in raw_header]
     aliases = mapping.get(name, {})
-    if any(key not in SHEETS[name] for key in aliases):
+    # Older workbooks stored the snapshot currency in the account definition.
+    keys = (*SHEETS[name], "currency") if name == "Accounts" else SHEETS[name]
+    if any(key not in keys for key in aliases):
         raise HTTPException(422, f"{name}: field mapping contains unknown canonical fields")
-    allowed = {key: aliases.get(key, key) for key in SHEETS[name]}
+    allowed = {key: aliases.get(key, key) for key in keys}
     if len(set(allowed.values())) != len(allowed):
         raise HTTPException(422, f"{name}: one header cannot map to two fields")
     fields = {}
@@ -149,6 +151,7 @@ def import_entries(db, user, rows, *, preview: bool):
     problems = []
     ledgers = {}
     accounts = {}
+    legacy_account_currencies = {}
 
     def lookup(mapping, data, key, optional=False):
         value = data.pop(key, None)
@@ -179,17 +182,21 @@ def import_entries(db, user, rows, *, preview: bool):
                 elif sheet == "Accounts":
                     key, mapping = str(data.pop("account_key", "")).strip(), accounts
                     ledger_id = lookup(ledgers, data, "ledger_key")
+                    legacy_currency = data.pop("currency", None)
                     item = AccountData(**data)
                     matches = list(db.scalars(select(Account).where(
-                        Account.ledger_id == ledger_id, Account.name == item.name, Account.currency == item.currency,
+                        Account.ledger_id == ledger_id, Account.name == item.name,
                         Account.balance_type == item.balance_type,
                     ).limit(2)))
-                    if len(matches) > 1:
-                        raise HTTPException(409, "Ambiguous account name, currency and balance type")
+                    if len(matches) > 1 or (matches and matches[0].id in legacy_account_currencies):
+                        raise HTTPException(409, "Ambiguous account name and balance type")
                     existing = matches[0] if matches else None
                     row = existing or add_account(db, user, ledger_id, item)
                 elif sheet == "Account Snapshots":
                     account_id = lookup(accounts, data, "account_key")
+                    legacy_currency = legacy_account_currencies[account_id]
+                    if legacy_currency is not None:
+                        data.setdefault("currency", legacy_currency)
                     item = SnapshotData(account_id=account_id, **data)
                     existing = db.scalar(select(Snapshot).filter_by(account_id=account_id, snapshot_date=item.snapshot_date))
                     row = save_snapshot(db, user, item)
@@ -222,6 +229,8 @@ def import_entries(db, user, rows, *, preview: bool):
                 db.flush()
             if mapping is not None:
                 mapping[key] = row.id
+            if sheet == "Accounts":
+                legacy_account_currencies[row.id] = legacy_currency
             counts[sheet]["existing" if existing else "created"] += 1
         except ValidationError as error:
             problems.append({"sheet": sheet, "row": number, "message": "; ".join(
