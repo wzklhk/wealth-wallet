@@ -225,7 +225,7 @@ export default {
     allAccessibleLedgers: "全部有权访问的账本",
     backup: "备份恢复",
     backupAdminOnly: "全量备份由系统管理员管理。",
-    backupDescription: "全量备份可能包含所有用户的敏感财务数据。",
+    backupDescription: "全量备份包含所有用户的数据，使用数据库密码加密。",
     baseCurrency: "基础币种",
     changePassword: "修改密码",
     confirmRateCorrection: "此次修正可能影响历史报表。原汇率会保留在历史记录中。",

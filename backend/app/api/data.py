@@ -1,11 +1,11 @@
 import json
-import sqlite3
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse, Response
+from sqlcipher3 import dbapi2 as sqlite
 from sqlalchemy import select
 
 from ..maintenance import backup, sqlite_path
@@ -62,7 +62,7 @@ def create_backup(db: DB, admin: Admin):
     from ..config import BACKUP_DIR
     db.rollback()
     try:
-        path = backup(sqlite_path(str(db.bind.url)), BACKUP_DIR)
-    except (ValueError, OSError, sqlite3.Error) as error:
+        path = backup(sqlite_path(db.bind.url), BACKUP_DIR)
+    except (ValueError, OSError, sqlite.Error) as error:
         raise HTTPException(409, "Could not create a valid SQLite backup") from error
     return FileResponse(path, media_type="application/vnd.sqlite3", filename=path.name)

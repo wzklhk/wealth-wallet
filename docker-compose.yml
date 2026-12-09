@@ -9,6 +9,7 @@ services:
       APP_ENV: server
       SETUP_TOKEN: ${SETUP_TOKEN:?Set a random first-run token of at least 32 characters}
       DATABASE_URL: sqlite:////app/data/wealth_wallet.db
+      SQLITE_PASSWORD: ${SQLITE_PASSWORD:?Set a SQLite encryption password}
       BACKUP_DIR: /app/backups
     volumes:
       - wallet-data:/app/data

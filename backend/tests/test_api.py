@@ -1,11 +1,16 @@
+import sqlite3
+from contextlib import closing
 from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from sqlalchemy.exc import OperationalError
 
-from app.maintenance import restore
+from app.db import connect_sqlite
+from app.maintenance import encrypt, restore
 from app.services.workbooks import xlsx_bytes
 from conftest import HEADERS, PASSWORD
 
@@ -274,12 +279,30 @@ def test_current_month_records_and_voiding(app, admin):
         assert db.exec_driver_sql("SELECT voided_at FROM financial_records").scalar() is not None
 
 
+def test_sqlite_requires_password(app, admin, monkeypatch):
+    ledger(admin, "Encrypted ledger")
+    installed = Path(app.state.engine.url.database)
+    with closing(sqlite3.connect(installed)) as db, pytest.raises(sqlite3.DatabaseError):
+        db.execute("SELECT name FROM ledgers")
+    app.state.engine.dispose()
+    with monkeypatch.context() as settings:
+        settings.delenv("SQLITE_PASSWORD")
+        with pytest.raises(OperationalError, match="Set SQLITE_PASSWORD"):
+            app.state.engine.connect()
+        settings.setenv("SQLITE_PASSWORD", "wrong password")
+        with pytest.raises(OperationalError, match="Check SQLITE_PASSWORD"):
+            app.state.engine.connect()
+    assert [row["name"] for row in call(admin, "GET", "/ledgers").json()] == ["Encrypted ledger"]
+
+
 def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path):
     old = ledger(admin, "Before")
     output = call(admin, "POST", "/backups")
-    assert output.content.startswith(b"SQLite format 3")
+    assert not output.content.startswith(b"SQLite format 3\x00")
     saved = tmp_path / "saved.sqlite3"
     saved.write_bytes(output.content)
+    with closing(connect_sqlite(saved)) as db:
+        assert db.execute("SELECT id FROM ledgers").fetchall() == [(old,)]
     after = ledger(admin, "After")
     installed = Path(app.state.engine.url.database)
     app.state.engine.dispose()
@@ -288,7 +311,32 @@ def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path):
     call(admin, "GET", "/ledgers", status=401)
     sign_in(admin, "owner")
     assert [row["id"] for row in call(admin, "GET", "/ledgers").json()] == [old]
-    from sqlite3 import connect
-    from contextlib import closing
-    with closing(connect(before)) as db:
+    assert not before.read_bytes().startswith(b"SQLite format 3\x00")
+    with closing(connect_sqlite(before)) as db:
         assert db.execute("SELECT id FROM ledgers ORDER BY id").fetchall() == [(old,), (after,)]
+
+
+def test_encrypt_existing_plaintext_database(tmp_path, monkeypatch):
+    plaintext = tmp_path / "old wallet.sqlite3"
+    encrypted = tmp_path / "encrypted wallet.sqlite3"
+    monkeypatch.setenv("SQLITE_PASSWORD", "test SQLite password '带引号'")
+    with closing(sqlite3.connect(plaintext)) as db:
+        db.executescript("""
+            CREATE TABLE alembic_version (version_num TEXT PRIMARY KEY);
+            INSERT INTO alembic_version VALUES ('0002');
+            CREATE TABLE ledgers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            INSERT INTO ledgers VALUES (42, 'Archive');
+            PRAGMA user_version=7;
+        """)
+    original = plaintext.read_bytes()
+
+    encrypt(plaintext, encrypted)
+
+    assert plaintext.read_bytes() == original
+    assert not encrypted.read_bytes().startswith(b"SQLite format 3\x00")
+    with closing(connect_sqlite(encrypted)) as db:
+        assert db.execute("SELECT * FROM ledgers").fetchall() == [(42, "Archive")]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0002",)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
+    with pytest.raises(FileExistsError):
+        encrypt(plaintext, encrypted)
