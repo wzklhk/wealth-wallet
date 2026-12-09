@@ -10,7 +10,8 @@ export const useWallet = defineStore('wallet', () => {
   const setupTokenRequired = ref(false)
   const defaultCurrency = ref('CNY')
   const ledgers = ref<Ledger[]>([])
-  const dark = ref(localStorage.getItem('wealth-theme') === 'dark')
+  // The previous theme stored light by default, so only a choice of the new light palette overrides black and gold.
+  const dark = ref(localStorage.getItem('wealth-theme') !== 'light-gold')
   const hidden = ref(localStorage.getItem('wealth-hidden') === 'true')
   const savedLanguage = localStorage.getItem('wealth-language')
   const language = ref(savedLanguage === 'en' ? 'en' : 'zh-CN')
@@ -19,8 +20,10 @@ export const useWallet = defineStore('wallet', () => {
   const tr = (en: string, zh: string) => english.value ? en : zh
 
   watch(dark, value => {
-    document.documentElement.classList.toggle('dark', value)
-    localStorage.setItem('wealth-theme', value ? 'dark' : 'light')
+    const root = document.documentElement
+    root.classList.toggle('dark', value)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim())
+    localStorage.setItem('wealth-theme', value ? 'dark' : 'light-gold')
   }, { immediate: true })
   watch(hidden, value => localStorage.setItem('wealth-hidden', String(value)))
   watch(english, value => {

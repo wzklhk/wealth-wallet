@@ -67,15 +67,24 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
 const fmt = (value: string | null | undefined, code = report.value?.currency || defaultCurrency.value) =>
   money(value, code, wallet.locale, wallet.hidden)
 const pct = (value: string | null | undefined) => percentage(value, wallet.locale, wallet.hidden)
-const colors = ['#6654ee', '#a397f8', '#28a99b', '#f0ad5a', '#527dde', '#db81b7', '#8b97a9']
 const history = computed(() => report.value?.history || [])
 const hasTrend = computed(() => {
   if (trend.value === 'cash') return history.value.some(point => point.recorded_income != null || point.recorded_expense != null)
   return !!report.value?.accounts.some(row => row.snapshot_date) || history.value.some(point => Number(point.net_worth) !== 0 && point.net_worth != null)
 })
-const chartPalette = computed(() => ({ text: wallet.dark ? '#a2aac2' : '#6d758b', line: wallet.dark ? '#34364d' : '#edf0f6' }))
+const chartPalette = computed(() => wallet.dark ? {
+  colors: ['#ebc477', '#83c8aa', '#df8c75', '#87bcd5', '#cd9ec2', '#c4c79a', '#a4a5ae'],
+  text: '#bdb09e', line: '#3b342a', surface: '#1a1815', area: '#ebc47724',
+} : {
+  colors: ['#996b1d', '#297b63', '#ae523e', '#356f98', '#925984', '#6e712f', '#646979'],
+  text: '#685d4d', line: '#ded3c0', surface: '#fffcf5', area: '#996b1d20',
+})
+const chartTooltip = computed(() => ({
+  renderMode: 'richText' as const, backgroundColor: chartPalette.value.surface, borderColor: chartPalette.value.line,
+  textStyle: { color: chartPalette.value.text }, valueFormatter: (amount: number | string) => fmt(String(amount)),
+}))
 const trendOption = computed(() => {
-  const { text, line } = chartPalette.value
+  const { colors, text, line, area } = chartPalette.value
   const keys = trend.value === 'cash'
     ? [['recorded_income', wallet.tr('Income','收入')], ['recorded_expense', wallet.tr('Recorded expense','已记录支出')]]
     : [['net_worth', wallet.tr('Net worth','净资产')], ['assets', wallet.tr('Assets','资产')], ['liabilities', wallet.tr('Liabilities','负债')]]
@@ -87,7 +96,7 @@ const trendOption = computed(() => {
       }) }))
     : keys.map(([key, name], index) => ({ name, type: trend.value === 'cash' ? 'bar' : 'line',
       showSymbol: true, connectNulls: false, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4 },
-      areaStyle: trend.value === 'balance' && index === 0 ? { color: 'rgba(103,83,239,0.10)' } : undefined,
+      areaStyle: trend.value === 'balance' && index === 0 ? { color: area } : undefined,
       data: history.value.map(point => {
         const value = point[key as 'net_worth']
         return value == null ? null : Number(value)
@@ -95,7 +104,7 @@ const trendOption = computed(() => {
   return {
     color: colors, legend: { bottom: 0, textStyle: { color: text }, itemWidth: 12, itemHeight: 8 },
     grid: { left: 9, right: 12, top: 22, bottom: 34, containLabel: true },
-    tooltip: { trigger: 'axis', renderMode: 'richText', valueFormatter: (amount: number | string) => fmt(String(amount)) },
+    tooltip: { ...chartTooltip.value, trigger: 'axis' },
     xAxis: { type: 'category', data: history.value.map(item => item.date), axisLabel: { color: text, formatter: (value: string) => value.slice(0, 7) }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
     yAxis: { type: 'value', axisLabel: { color: text, formatter: (value: number) => new Intl.NumberFormat(wallet.locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value) }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
     series,
@@ -103,15 +112,18 @@ const trendOption = computed(() => {
 })
 const allocations = computed(() => (report.value?.allocations[dimension.value] || []).map(item =>
   ({ ...item, name: label(item.name, wallet.english) || wallet.tr('Unclassified', '未分类') })))
-const pieOption = computed(() => ({
-  color: colors,
-  tooltip: { trigger: 'item', renderMode: 'richText', valueFormatter: (amount: number | string) => fmt(String(amount)) },
-  series: [{ type: 'pie', radius: ['57%', '83%'], center: ['50%', '49%'],
-    itemStyle: { borderRadius: 4, borderColor: wallet.dark ? '#202237' : '#fff', borderWidth: 3 },
-    label: { show: false }, data: allocations.value.flatMap((item, index) => item.amount == null ? [] :
-      [{ name: item.name, value: Number(item.amount), itemStyle: { color: colors[index % colors.length] } }]),
-  }],
-}))
+const pieOption = computed(() => {
+  const { colors, surface } = chartPalette.value
+  return {
+    color: colors,
+    tooltip: { ...chartTooltip.value, trigger: 'item' },
+    series: [{ type: 'pie', radius: ['57%', '83%'], center: ['50%', '49%'],
+      itemStyle: { borderRadius: 4, borderColor: surface, borderWidth: 3 },
+      label: { show: false }, data: allocations.value.flatMap((item, index) => item.amount == null ? [] :
+        [{ name: item.name, value: Number(item.amount), itemStyle: { color: colors[index % colors.length] } }]),
+    }],
+  }
+})
 function toggleLedger(id: number) {
   openLedgerIds.value = openLedgerIds.value.includes(id) ? openLedgerIds.value.filter(item => item !== id) : [...openLedgerIds.value, id]
 }
@@ -172,7 +184,7 @@ function toggleLedger(id: number) {
           </select></div>
           <Chart v-if="!wallet.hidden && allocations.some(item => Number(item.amount) > 0)" class="donut" :option="pieOption" :label="wallet.tr('Asset allocation','资产分布')" />
           <div v-else class="chart-empty donut-empty"><component :is="wallet.hidden ? EyeOff : Layers3" :size="28" :stroke-width="1.5" /><p>{{ wallet.hidden ? wallet.tr('Amounts are hidden','金额已隐藏') : wallet.tr('No valued assets yet','暂无已估值资产') }}</p></div>
-          <ul v-if="allocations.length" class="allocation-list"><li v-for="(item, index) in allocations" :key="item.name"><i :style="{background: colors[index % colors.length]}"></i><span>{{ item.name }}</span><strong>{{ fmt(item.amount) }}</strong></li></ul>
+          <ul v-if="allocations.length" class="allocation-list"><li v-for="(item, index) in allocations" :key="item.name"><i :style="{background: chartPalette.colors[index % chartPalette.colors.length]}"></i><span>{{ item.name }}</span><strong>{{ fmt(item.amount) }}</strong></li></ul>
         </article>
       </div>
       <article class="panel ledger-overview">
