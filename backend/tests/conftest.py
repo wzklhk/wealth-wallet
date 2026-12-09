@@ -17,7 +17,6 @@ def app(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'test.sqlite3').as_posix()}"
     monkeypatch.setattr("app.config.DATABASE_URL", url)
     monkeypatch.setattr("app.config.BACKUP_DIR", tmp_path / "backups")
-    monkeypatch.setenv("SQLITE_PASSWORD", "test SQLite password '带引号'")
     monkeypatch.delenv("SETUP_TOKEN", raising=False)
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
     instance = create_app(url)

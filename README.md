@@ -6,8 +6,6 @@
 
 安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，运行时可离线。
 
-将 `.env.example` 复制为 `.env`，为 `SQLITE_PASSWORD` 设置一条独立生成的随机密码。SQLite 数据库和全量备份都需要此密码。已有明文数据库时，请先按[部署文档](docs/DEPLOYMENT.md#sqlite-密码与旧库转换)转换。
-
 - Windows 下在项目根目录打开 PowerShell，运行 `.\run.ps1`。如果 PowerShell 的执行策略阻止了脚本运行，可用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` 单独启动一次。
 - 在 Linux 或 macOS 中运行 `bash run.sh`。
 

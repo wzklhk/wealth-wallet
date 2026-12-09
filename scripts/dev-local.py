@@ -70,11 +70,10 @@ def main() -> int:
     proxy_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
     if ":" in proxy_host:
         proxy_host = f"[{proxy_host}]"
-    vite_environment = os.environ.copy()
-    vite_environment.pop("SQLITE_PASSWORD", None)
-    vite_environment.pop("DATABASE_URL", None)
-    vite_environment["WEALTH_API_ORIGIN"] = (
-        vite_environment.get("WEALTH_API_ORIGIN") or f"http://{proxy_host}:{port}"
+    environment = os.environ.copy()
+    environment.pop("DATABASE_URL", None)
+    environment["WEALTH_API_ORIGIN"] = (
+        environment.get("WEALTH_API_ORIGIN") or f"http://{proxy_host}:{port}"
     )
 
     stop_signal = None
@@ -97,7 +96,7 @@ def main() -> int:
     source_times = backend_source_times()
     print("Press Ctrl+C to stop FastAPI and Vite.", flush=True)
     with ExitStack() as cleanup:
-        vite = start_process(vite_command, ROOT / "frontend", vite_environment)
+        vite = start_process(vite_command, ROOT / "frontend", environment)
         cleanup.callback(stop_process, vite)
         backend = start_process(backend_command, ROOT)
         cleanup.callback(lambda: stop_process(backend))

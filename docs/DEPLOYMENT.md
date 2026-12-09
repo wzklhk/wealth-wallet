@@ -4,35 +4,19 @@
 
 使用 `dev` 启动开发环境时，从 `http://127.0.0.1:5173` 访问。Vite 将 `/api` 转发至 FastAPI，代理地址默认跟随后端的 `APP_HOST` 和 `APP_PORT`，也可以通过 `WEALTH_API_ORIGIN` 指定。
 
-## SQLite 密码与旧库转换
+## 转换旧版加密数据库
 
-通过环境变量或根目录的 `.env` 设置 `SQLITE_PASSWORD`，建议用密码管理器生成并保存一条唯一的随机密码。应用、Alembic 迁移、Demo 命令和全量备份使用同一密码打开 SQLCipher 数据库。请单独保管密码和备份文件。丢失密码将无法打开数据库或备份。
-
-已有明文数据库时，先停止服务，将 `DATABASE_URL` 指向旧库，并设置 `SQLITE_PASSWORD`。从根目录运行以下命令。Windows 使用前一段，Linux 和 macOS 使用后一段。
-
-```powershell
-$env:PYTHONPATH = 'backend'
-.venv\Scripts\python.exe -m pip install -e ./backend
-.venv\Scripts\python.exe -m app.maintenance encrypt ./data/wealth_wallet.encrypted.db
-```
-
-```bash
-export PYTHONPATH=backend
-.venv/bin/python -m pip install -e ./backend
-.venv/bin/python -m app.maintenance encrypt ./data/wealth_wallet.encrypted.db
-```
-
-命令读取旧库并生成经过完整性检查的加密副本。将 `DATABASE_URL` 改为 `sqlite:///./data/wealth_wallet.encrypted.db` 后重新启动，确认账本数据可用，再妥善处置旧的明文库和明文备份。转换旧版明文备份时，也可将 `DATABASE_URL` 临时指向备份文件并执行 `encrypt`。
+应用使用原生 SQLite，数据库和全量备份为明文。若已有旧版加密数据库或备份，请先停止服务，用原密码将其导出到一个新的明文 SQLite 文件。使用 `PRAGMA integrity_check` 确认新库可读后，将 `DATABASE_URL` 指向新库。 [SQLCipher 导出步骤](https://www.zetetic.net/sqlcipher/encrypting-plaintext-databases/#decrypting-a-sqlcipher-database)
 
 ## 备份与恢复
 
-系统管理员可以通过设置下载加密的 SQLite 全量备份。普通用户可导出授权账本的 Excel 或 JSON 文件，这些导出文件为明文。
+系统管理员可以通过设置下载 SQLite 全量备份。全量备份可能包含所有用户的敏感数据，请妥善保管。普通用户可导出授权账本的 Excel 或 JSON。
 
-恢复会替换同一实例全部用户的数据。关闭 Wealth Wallet 进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。备份与目标数据库须使用当前 `SQLITE_PASSWORD`。工具校验完整性和迁移版本，创建加密的恢复前备份，再写入数据并清除旧会话。
+恢复会替换同一实例全部用户的数据。关闭 Wealth Wallet 进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。工具校验完整性和迁移版本，先创建恢复前备份，再通过 SQLite 备份 API 写入并清除会话。
 
 ## 服务器部署
 
-Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。启动前配置 `SQLITE_PASSWORD` 和至少 32 个字符的随机 `SETUP_TOKEN`，并在受控网络完成初始化。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
+Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。启动前配置至少 32 个字符的随机 `SETUP_TOKEN`，并在受控网络完成初始化。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。具有服务器文件访问权限的管理员可以读取未加密 SQLite 文件。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
 
 ## Excel 导入
 

@@ -223,7 +223,7 @@ export default {
     allAccessibleLedgers: "All accessible ledgers",
     backup: "Backup",
     backupAdminOnly: "Full backups are available to the system administrator.",
-    backupDescription: "Full backups contain all users’ data and are encrypted with the database password.",
+    backupDescription: "Full backups can contain all users’ sensitive financial data.",
     baseCurrency: "Base currency",
     changePassword: "Change password",
     confirmRateCorrection: "This correction can change historical reports. The previous quote remains in rate history.",

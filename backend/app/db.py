@@ -1,37 +1,12 @@
-import os
 from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import Request
-from sqlcipher3 import dbapi2 as sqlite
 from sqlalchemy import create_engine, event, make_url
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-
-def sqlite_password() -> str:
-    password = os.getenv("SQLITE_PASSWORD", "")
-    if not password.strip() or "\0" in password:
-        raise sqlite.OperationalError("Set SQLITE_PASSWORD to a non-blank SQLite encryption password")
-    return password
-
-
-def connect_sqlite(database: str | Path, *, timeout: float = 15, **options) -> sqlite.Connection:
-    password = sqlite_password()
-    connection = sqlite.connect(database, timeout=timeout, **options)
-    try:
-        connection.set_key(password)
-        connection.execute("PRAGMA temp_store=MEMORY")
-        connection.execute("SELECT name FROM sqlite_schema LIMIT 1").fetchone()
-    except Exception as error:
-        connection.close()
-        if getattr(error, "sqlite_errorcode", None) == sqlite.SQLITE_NOTADB:
-            raise sqlite.OperationalError(
-                "Cannot open SQLite database. Check SQLITE_PASSWORD or convert a plaintext database "
-                "with app.maintenance encrypt."
-            ) from error
-        raise
-    return connection
+from .config import DATABASE_URL
 
 
 def build_engine(url: str) -> Engine:
@@ -40,12 +15,7 @@ def build_engine(url: str) -> Engine:
         return create_engine(url, pool_pre_ping=True)
     if database_url.database not in (None, "", ":memory:"):
         Path(database_url.database).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(database_url.set(drivername="sqlite+pysqlite"), module=sqlite,
-                           connect_args={"check_same_thread": False})
-
-    @event.listens_for(engine, "do_connect")
-    def unlock_database(dialect, record, args, options):
-        return connect_sqlite(*args, **options)
+    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 15})
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, _):
