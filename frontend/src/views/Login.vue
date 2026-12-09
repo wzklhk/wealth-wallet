@@ -35,7 +35,7 @@ async function submit() {
 <template>
   <main class="auth-layout">
     <section class="auth-feature">
-      <div class="brand"><span class="brand-mark"><WalletCards :size="23" /></span><span>Wealth Wallet</span></div>
+      <div class="brand"><span class="brand-mark"><WalletCards :size="23" /></span><span>{{ t('common.appName') }}</span></div>
       <div class="auth-pitch">
         <div class="auth-graphic" aria-hidden="true"><span class="ring one"></span><span class="ring two"></span><span class="ring three"></span><div class="auth-graphic-icon"><Layers3 :size="56" :stroke-width="1.35" /></div></div>
         <h1>{{ t('auth.heading') }}</h1>
@@ -47,7 +47,7 @@ async function submit() {
       <select v-model="wallet.guestLanguage" class="filter-input language-switch" :aria-label="t('common.language')" :disabled="busy">
         <option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option>
       </select>
-      <div class="mobile-brand brand"><span class="brand-mark"><WalletCards :size="22" /></span>Wealth Wallet</div>
+      <div class="mobile-brand brand"><span class="brand-mark"><WalletCards :size="22" /></span>{{ t('common.appName') }}</div>
       <form class="auth-form" @submit.prevent="submit">
         <h2>{{ !wallet.initialized ? t('auth.setupTitle') : registering ? t('auth.createAccount') : t('auth.welcomeBack') }}</h2>
         <p>{{ !wallet.initialized ? t('auth.setupDescription') : registering ? t('auth.registerDescription') : t('auth.signInDescription') }}</p>

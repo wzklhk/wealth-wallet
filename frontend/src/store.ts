@@ -32,6 +32,7 @@ export const useWallet = defineStore('wallet', () => {
     i18n.global.locale.value = value
     guestLanguage.value = value
     document.documentElement.lang = value
+    document.title = i18n.global.t('common.appName')
     if (previous !== undefined) localStorage.setItem('wealth-language', value)
   }, { immediate: true, flush: 'sync' })
 

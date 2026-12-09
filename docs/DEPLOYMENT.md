@@ -12,7 +12,7 @@
 
 系统管理员可以通过设置下载 SQLite 全量备份。全量备份可能包含所有用户的敏感数据，请妥善保管。普通用户可导出授权账本的 Excel 或 JSON。
 
-恢复会替换同一实例全部用户的数据。关闭 Wealth Wallet 进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。工具校验完整性和迁移版本，先创建恢复前备份，再通过 SQLite 备份 API 写入并清除会话。
+恢复会替换同一实例全部用户的数据。关闭财富钱包进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。工具校验完整性和迁移版本，先创建恢复前备份，再通过 SQLite 备份 API 写入并清除会话。
 
 ## 服务器部署
 

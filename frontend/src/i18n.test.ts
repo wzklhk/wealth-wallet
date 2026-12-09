@@ -79,7 +79,9 @@ describe('language preferences', () => {
     await wallet.bootstrap()
     expect(wallet.language).toBe('en')
     expect(root.lang).toBe('en')
+    expect(document.title).toBe('Wealth Wallet')
     wallet.guestLanguage = 'zh-CN'
+    expect(document.title).toBe('财富钱包')
     setActivePinia(createPinia())
     const restored = useWallet()
     await restored.bootstrap()

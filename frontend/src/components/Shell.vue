@@ -41,7 +41,7 @@ async function logout() {
   <div class="app-shell">
     <button v-if="open" class="mobile-scrim" :aria-label="t('navigation.closeNavigation')" @click="open = false"></button>
     <aside class="sidebar" :class="{ 'mobile-open': open }">
-      <RouterLink to="/" class="brand"><span class="brand-mark"><WalletCards :size="22" /></span><span>Wealth Wallet</span></RouterLink>
+      <RouterLink to="/" class="brand"><span class="brand-mark"><WalletCards :size="22" /></span><span>{{ t('common.appName') }}</span></RouterLink>
       <nav class="main-nav" :aria-label="t('navigation.mainNavigation')">
         <RouterLink v-for="[path, Icon, title] in items.slice(0, -1)" :key="path" :to="path" class="nav-item">
           <component :is="Icon" :size="18" /><span>{{ title }}</span>

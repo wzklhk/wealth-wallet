@@ -67,7 +67,7 @@ const chineseDetails: Record<string, string> = {
   'Upload exceeds 5 MB': '上传文件超过 5 MB',
   'User not found': '找不到该用户',
   'Username already exists': '用户名已存在',
-  'Wealth Wallet is already initialized': 'Wealth Wallet 已完成初始化',
+  'Wealth Wallet is already initialized': '财富钱包已完成初始化',
   'Workbook has no recognized import sheets': '工作簿没有可识别的导入工作表',
 }
 

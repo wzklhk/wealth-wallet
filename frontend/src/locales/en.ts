@@ -35,6 +35,7 @@ export default {
     welcomeBack: "Welcome back",
   },
   common: {
+    appName: "Wealth Wallet",
     account: "Account",
     accountCount: "{count} account | {count} accounts",
     accountType: "Account type",

@@ -28,7 +28,7 @@ export default {
     register: "注册",
     registerDescription: "设置显示名称和默认币种。",
     setupDescription: "创建此工作区的首位管理员。",
-    setupTitle: "设置 Wealth Wallet",
+    setupTitle: "设置财富钱包",
     setupToken: "初始化令牌",
     signIn: "登录",
     signInDescription: "登录后查看你的账本。",
@@ -37,6 +37,7 @@ export default {
     welcomeBack: "欢迎回来",
   },
   common: {
+    appName: "财富钱包",
     account: "账户",
     accountCount: "{count} 个账户",
     accountType: "账户类型",
@@ -166,7 +167,7 @@ export default {
   },
   errors: {
     http: "请求失败（HTTP {status}）。",
-    network: "无法连接 Wealth Wallet。请检查网络后重试。",
+    network: "无法连接财富钱包。请检查网络后重试。",
     timeout: "请求超时。请重试。",
   },
   finance: {
@@ -266,7 +267,7 @@ export default {
     quoteCurrency: "报价币种",
     rate: "汇率",
     rateDescription: "每条汇率表示 1 单位基础币种可兑换的报价币种数量。",
-    restoreInstructions: "恢复前请停止 Wealth Wallet。在 backend 目录使用项目的 Python 环境执行下面的命令。恢复工具会自动创建恢复前备份。",
+    restoreInstructions: "恢复前请停止财富钱包。在 backend 目录使用项目的 Python 环境执行下面的命令。恢复工具会自动创建恢复前备份。",
     saveImport: "确认导入",
     saveProfile: "保存资料",
     saveRate: "保存汇率",
