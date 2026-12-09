@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import en from 'element-plus/es/locale/lang/en'
@@ -8,7 +9,9 @@ import { useWallet } from './store'
 import Shell from './components/Shell.vue'
 import Login from './views/Login.vue'
 
+const { t } = useI18n()
 const wallet = useWallet()
+const elementLocales = { en, 'zh-CN': zh }
 const router = useRouter()
 const busy = ref(true)
 const error = ref('')
@@ -32,10 +35,10 @@ onMounted(load)
 </script>
 
 <template>
-  <el-config-provider :locale="wallet.english ? en : zh">
+  <el-config-provider :locale="elementLocales[wallet.language]">
     <div v-if="busy || error && !wallet.user" class="loading-screen">
       <span v-if="busy" class="spinner"></span>
-      <template v-else><p>{{ error }}</p><button class="button primary" @click="load">{{ wallet.tr('Retry','重试') }}</button></template>
+      <template v-else><p>{{ error }}</p><button class="button primary" @click="load">{{ t('common.retry') }}</button></template>
     </div>
     <Login v-else-if="!wallet.user" @authenticated="router.replace('/')" />
     <Shell v-else><RouterView :key="$route.path" /></Shell>

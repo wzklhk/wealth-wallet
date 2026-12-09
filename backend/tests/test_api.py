@@ -72,6 +72,23 @@ def test_auth_setup_password_session_and_csrf(app, admin):
         call(admin, "GET", "/users/me", status=401)
 
 
+def test_language_preference_updates_only_the_signed_in_user(app, admin):
+    original = user(admin)
+    owner = call(admin, "GET", "/users/me").json()
+    endpoint = "/users/me/language"
+    with TestClient(app, headers=HEADERS) as client:
+        call(client, "PATCH", endpoint, status=401, json={"language": "en"})
+        sign_in(client, "member")
+        call(client, "PATCH", endpoint, status=403, headers={"X-Wealth-Request": ""}, json={"language": "en"})
+        call(client, "PATCH", endpoint, status=422, json={"language": "fr"})
+        call(client, "PATCH", endpoint, status=422, json={"language": "en", "id": owner["id"]})
+        call(client, "PATCH", endpoint, status=422, json={"language": "en", "display_name": "Unexpected"})
+        assert call(client, "GET", "/users/me").json() == original
+        call(client, "PATCH", endpoint, status=204, json={"language": "en"})
+        assert sign_in(client, "member").json() == {**original, "language": "en"}
+    assert call(admin, "GET", "/users/me").json() == owner
+
+
 def test_login_throttles_and_disabling_revokes_sessions(app, admin):
     account_user = user(admin)
     with TestClient(app, headers=HEADERS) as another:

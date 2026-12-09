@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { translateApiDetail, translateValidation } from './api-errors'
+import { i18n } from './i18n'
 
 export const api = axios.create({
   baseURL: '/api/v1',
@@ -10,8 +12,14 @@ export const api = axios.create({
 export function errorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const detail = error.response?.data?.detail
-    if (typeof detail === 'string') return detail
-    if (Array.isArray(detail)) return detail.map(item => (item.loc?.at(-1) || '') + ' · ' + item.msg).join('\n')
+    if (typeof detail === 'string') return translateApiDetail(detail)
+    if (Array.isArray(detail)) return detail.map(item => [
+      item.loc?.at(-1),
+      translateValidation(item.msg),
+    ].filter(Boolean).join(' · ')).join('\n')
+    if (error.code === 'ERR_NETWORK') return i18n.global.t('errors.network')
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') return i18n.global.t('errors.timeout')
+    if (error.response) return i18n.global.t('errors.http', { status: error.response.status })
     return error.message
   }
   return error instanceof Error ? error.message : String(error)

@@ -15,18 +15,11 @@ export function percentage(value: string | null | undefined, locale: string, hid
   return hide ? '••••' : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(Number(value))
 }
 
-const labels: Record<string, [string, string]> = {
-  ASSET: ['Asset', '资产'], LIABILITY: ['Liability', '负债'], OWNER: ['Owner', '所有者'],
-  EDITOR: ['Editor', '编辑者'], VIEWER: ['Viewer', '查看者'], UPDATED: ['Updated', '已更新'],
-  CARRIED_FORWARD: ['Carried forward', '沿用旧余额'], MISSING: ['Missing balance', '缺少余额'],
-  MISSING_SNAPSHOT: ['Missing snapshot', '缺少快照'], MISSING_RATE: ['Missing exchange rate', '缺少汇率'],
-  INCOME: ['Income', '收入'], EXPENSE: ['Expense', '支出'], INVESTMENT_GAIN: ['Investment gain', '投资盈利'],
-  INVESTMENT_LOSS: ['Investment loss', '投资亏损'], TRANSFER_IN: ['Transfer in', '资金转入'],
-  TRANSFER_OUT: ['Transfer out', '资金转出'], ADJUSTMENT: ['Adjustment', '其他调整'],
-  TRANSACTION: ['Transaction', '单笔'], MONTHLY: ['Monthly summary', '月度汇总'],
-  INVESTABLE: ['Investable', '可投资'], NON_INVESTABLE: ['Non-investable', '非可投资'],
-}
-
-export function label(value: string, english: boolean) {
-  return labels[value]?.[english ? 0 : 1] || value
+export function formatDate(value: string | null | undefined, locale: string, monthOnly = false) {
+  if (!value) return '—'
+  // Date-only values from the API refer to calendar days, independent of the browser's time zone.
+  const date = new Date(value.slice(0, 10) + 'T00:00:00Z')
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: 'UTC', year: 'numeric', month: 'short', day: monthOnly ? undefined : 'numeric',
+  }).format(date)
 }

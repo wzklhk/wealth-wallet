@@ -53,6 +53,10 @@ class Profile(Input):
     language: Language = DEFAULT_LANGUAGE
 
 
+class LanguagePreference(Input):
+    language: Language
+
+
 class NewUser(Profile, Credentials):
     password: Password
 

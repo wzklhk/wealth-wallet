@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CalendarDays, ChevronDown, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
-import { label, localDate, money, percentage } from '../format'
+import { formatDate, localDate, money, percentage } from '../format'
+import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Account, Report } from '../types'
 const Chart = defineAsyncComponent(() => import('../components/Chart.vue'))
 
 const props = defineProps<{ analytics?: boolean }>()
+const { t } = useI18n()
 const wallet = useWallet()
 const route = useRoute()
 const defaultCurrency = computed(() => wallet.user?.base_currency || 'CNY')
@@ -65,8 +68,8 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
   .then(result => { accountTypes.value = [...new Set(result.data.map(item => item.type).filter(Boolean))].sort() })
   .catch(() => {})
 const fmt = (value: string | null | undefined, code = report.value?.currency || defaultCurrency.value) =>
-  money(value, code, wallet.locale, wallet.hidden)
-const pct = (value: string | null | undefined) => percentage(value, wallet.locale, wallet.hidden)
+  money(value, code, wallet.language, wallet.hidden)
+const pct = (value: string | null | undefined) => percentage(value, wallet.language, wallet.hidden)
 const history = computed(() => report.value?.history || [])
 const hasTrend = computed(() => {
   if (trend.value === 'cash') return history.value.some(point => point.recorded_income != null || point.recorded_expense != null)
@@ -86,8 +89,8 @@ const chartTooltip = computed(() => ({
 const trendOption = computed(() => {
   const { colors, text, line, area } = chartPalette.value
   const keys = trend.value === 'cash'
-    ? [['recorded_income', wallet.tr('Income','收入')], ['recorded_expense', wallet.tr('Recorded expense','已记录支出')]]
-    : [['net_worth', wallet.tr('Net worth','净资产')], ['assets', wallet.tr('Assets','资产')], ['liabilities', wallet.tr('Liabilities','负债')]]
+    ? [['recorded_income', t('dashboard.income')], ['recorded_expense', t('dashboard.recordedExpense')]]
+    : [['net_worth', t('common.netWorth')], ['assets', t('common.assets')], ['liabilities', t('common.liabilities')]]
   const series = trend.value === 'ledgers'
     ? [...new Map(history.value.flatMap(point => point.ledgers.map(item => [item.id, item.name] as const)))].map(([id, name]) =>
       ({ name, type: 'line', smooth: false, showSymbol: true, data: history.value.map(point => {
@@ -105,13 +108,13 @@ const trendOption = computed(() => {
     color: colors, legend: { bottom: 0, textStyle: { color: text }, itemWidth: 12, itemHeight: 8 },
     grid: { left: 9, right: 12, top: 22, bottom: 34, containLabel: true },
     tooltip: { ...chartTooltip.value, trigger: 'axis' },
-    xAxis: { type: 'category', data: history.value.map(item => item.date), axisLabel: { color: text, formatter: (value: string) => value.slice(0, 7) }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
-    yAxis: { type: 'value', axisLabel: { color: text, formatter: (value: number) => new Intl.NumberFormat(wallet.locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value) }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
+    xAxis: { type: 'category', data: history.value.map(item => formatDate(item.date, wallet.language, true)), axisLabel: { color: text }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
+    yAxis: { type: 'value', axisLabel: { color: text, formatter: (value: number) => new Intl.NumberFormat(wallet.language, { notation: 'compact', maximumFractionDigits: 1 }).format(value) }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
     series,
   }
 })
 const allocations = computed(() => (report.value?.allocations[dimension.value] || []).map(item =>
-  ({ ...item, name: label(item.name, wallet.english) || wallet.tr('Unclassified', '未分类') })))
+  ({ ...item, name: dimension.value === 'investable' ? enumLabel(item.name) : item.name || t('common.unclassified') })))
 const pieOption = computed(() => {
   const { colors, surface } = chartPalette.value
   return {
@@ -132,91 +135,91 @@ function toggleLedger(id: number) {
 <template>
   <section>
     <div class="page-heading">
-      <div><h1>{{ analytics ? wallet.tr('Analytics','财务分析') : wallet.tr('Wealth overview','财富总览') }}</h1>
-        <p>{{ analytics ? wallet.tr('Review historical balances, allocation and recorded cash flow.', '查看历史余额、资产分布和已记录收支。') : wallet.tr('Combined balances of the selected ledgers.', '所选账本的合并资产和负债。') }}</p></div>
-      <RouterLink class="button primary" to="/snapshots"><Plus :size="18" />{{ wallet.tr('Update balances','更新余额') }}</RouterLink>
+      <div><h1>{{ analytics ? t('common.analytics') : t('dashboard.wealthOverview') }}</h1>
+        <p>{{ analytics ? t('dashboard.analyticsDescription') : t('dashboard.overviewDescription') }}</p></div>
+      <RouterLink class="button primary" to="/snapshots"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
     </div>
     <div class="filter-bar">
-      <label class="filter-label"><CalendarDays :size="16" /><input v-model="day" type="date" :max="localDate()" :aria-label="wallet.tr('Valuation date','统计日期')" /></label>
-      <label class="filter-label">{{ wallet.tr('Range','范围') }}<select v-model="period">
-        <option value="6m">{{ wallet.tr('6 months','最近 6 个月') }}</option><option value="12m">{{ wallet.tr('12 months','最近 12 个月') }}</option><option value="36m">{{ wallet.tr('36 months','最近 36 个月') }}</option><option value="custom">{{ wallet.tr('Custom','自定义') }}</option>
+      <label class="filter-label"><CalendarDays :size="16" /><input v-model="day" type="date" :max="localDate()" :aria-label="t('dashboard.valuationDate')" /></label>
+      <label class="filter-label">{{ t('dashboard.range') }}<select v-model="period">
+        <option value="6m">{{ t('dashboard.months', { count: 6 }) }}</option><option value="12m">{{ t('dashboard.months', { count: 12 }) }}</option><option value="36m">{{ t('dashboard.months', { count: 36 }) }}</option><option value="custom">{{ t('dashboard.custom') }}</option>
       </select></label>
-      <label v-if="period === 'custom'" class="filter-label">{{ wallet.tr('From','起始') }}<input v-model="start" type="date" :max="day" /></label>
-      <el-select v-model="ledgerIds" multiple collapse-tags :placeholder="wallet.tr('Included ledgers','纳入总览的账本')" class="filter-select" :aria-label="wallet.tr('Ledgers','账本')">
+      <label v-if="period === 'custom'" class="filter-label">{{ t('dashboard.from') }}<input v-model="start" type="date" :max="day" /></label>
+      <el-select v-model="ledgerIds" multiple collapse-tags :placeholder="t('dashboard.includedLedgers')" class="filter-select" :aria-label="t('common.ledgers')">
         <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :label="ledger.name" :value="ledger.id" />
       </el-select>
-      <select v-model="ledgerType" class="filter-input" :aria-label="wallet.tr('Ledger type','账本类型')">
-        <option value="">{{ wallet.tr('All ledger types','全部账本类型') }}</option>
+      <select v-model="ledgerType" class="filter-input" :aria-label="t('common.ledgerType')">
+        <option value="">{{ t('dashboard.allLedgerTypes') }}</option>
         <option v-for="type in [...new Set(wallet.ledgers.map(row => row.type).filter(Boolean))]" :key="type">{{ type }}</option>
       </select>
-      <select v-model="accountType" class="filter-input" :aria-label="wallet.tr('Account type','账户类型')">
-        <option value="">{{ wallet.tr('All account types','全部账户类型') }}</option>
+      <select v-model="accountType" class="filter-input" :aria-label="t('common.accountType')">
+        <option value="">{{ t('dashboard.allAccountTypes') }}</option>
         <option v-for="type in accountTypes" :key="type">{{ type }}</option>
       </select>
-      <label class="filter-label">{{ wallet.tr('Currency','币种') }}<input v-model.trim="currency" maxlength="3" :placeholder="report?.currency || defaultCurrency" class="currency-input" /></label>
-      <button v-if="accountId" class="button subtle compact" @click="accountId = undefined">{{ wallet.tr('Clear account filter','清除账户筛选') }}</button>
+      <label class="filter-label">{{ t('common.currency') }}<input v-model.trim="currency" maxlength="3" :placeholder="report?.currency || defaultCurrency" class="currency-input" /></label>
+      <button v-if="accountId" class="button subtle compact" @click="accountId = undefined">{{ t('dashboard.clearAccountFilter') }}</button>
     </div>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <div v-if="!report && busy" class="panel empty"><span class="spinner"></span>{{ wallet.tr('Loading balances…','正在读取余额…') }}</div>
+    <div v-if="!report && busy" class="panel empty"><span class="spinner"></span>{{ t('dashboard.loadingBalances') }}</div>
     <template v-if="report">
       <div v-if="report.issues.length || report.missing_rates.length" class="notice warning">
-        <CircleAlert :size="18" /><details><summary>{{ wallet.tr('Some values are incomplete','部分统计数据不完整') }} · {{ report.issues.length + report.missing_rates.length }}</summary>
+        <CircleAlert :size="18" /><details><summary>{{ t('dashboard.incompleteValues') }} · {{ report.issues.length + report.missing_rates.length }}</summary>
           <ul>
-            <li v-for="item in report.issues" :key="item.account_id">{{ item.account }} · {{ label(item.issue, wallet.english) }} · {{ item.currency }}{{ item.issue === 'MISSING_RATE' ? ' → ' + item.target_currency : '' }} · {{ item.date }}</li>
-            <li v-for="item in report.missing_rates" :key="'record' + item.record_id">{{ wallet.tr('Financial record','财务记录') }} #{{ item.record_id }} · {{ item.currency }} → {{ item.target_currency }} · {{ item.date }}</li>
+            <li v-for="item in report.issues" :key="item.account_id">{{ item.account }} · {{ enumLabel(item.issue) }} · {{ item.currency }}{{ item.issue === 'MISSING_RATE' ? ' → ' + item.target_currency : '' }} · {{ formatDate(item.date, wallet.language) }}</li>
+            <li v-for="item in report.missing_rates" :key="'record' + item.record_id">{{ t('dashboard.financialRecord') }} #{{ item.record_id }} · {{ item.currency }} → {{ item.target_currency }} · {{ formatDate(item.date, wallet.language) }}</li>
           </ul>
         </details>
       </div>
       <div class="summary-grid" :aria-busy="busy">
-        <article class="metric-card metric-primary"><div class="metric-top"><span>{{ wallet.tr('Net worth','净资产') }}</span><span class="metric-icon"><Wallet :size="20" /></span></div><strong>{{ fmt(report.net_worth) }}</strong><small><ArrowUpRight :size="15" />{{ fmt(report.net_worth_change) }} · {{ wallet.tr('since','对比') }} {{ report.change_from }}</small></article>
-        <article class="metric-card"><div class="metric-top"><span>{{ wallet.tr('Total assets','总资产') }}</span><span class="metric-icon green"><Landmark :size="20" /></span></div><strong>{{ fmt(report.assets) }}</strong><small>{{ wallet.tr('Investable','可投资资产') }} · {{ fmt(report.investable_assets) }}</small></article>
-        <article class="metric-card"><div class="metric-top"><span>{{ wallet.tr('Total liabilities','总负债') }}</span><span class="metric-icon peach"><Layers3 :size="20" /></span></div><strong>{{ fmt(report.liabilities) }}</strong><small>{{ wallet.tr('As of','统计日期') }} · {{ report.date }}</small></article>
+        <article class="metric-card metric-primary"><div class="metric-top"><span>{{ t('common.netWorth') }}</span><span class="metric-icon"><Wallet :size="20" /></span></div><strong>{{ fmt(report.net_worth) }}</strong><small><ArrowUpRight :size="15" />{{ fmt(report.net_worth_change) }} · {{ t('dashboard.changeSince', { date: formatDate(report.change_from, wallet.language) }) }}</small></article>
+        <article class="metric-card"><div class="metric-top"><span>{{ t('dashboard.totalAssets') }}</span><span class="metric-icon green"><Landmark :size="20" /></span></div><strong>{{ fmt(report.assets) }}</strong><small>{{ t('dashboard.investableAssets') }} · {{ fmt(report.investable_assets) }}</small></article>
+        <article class="metric-card"><div class="metric-top"><span>{{ t('dashboard.totalLiabilities') }}</span><span class="metric-icon peach"><Layers3 :size="20" /></span></div><strong>{{ fmt(report.liabilities) }}</strong><small>{{ t('dashboard.asOf') }} · {{ formatDate(report.date, wallet.language) }}</small></article>
       </div>
       <div class="chart-grid">
-        <article class="panel"><div class="panel-heading"><div><h2>{{ wallet.tr('Wealth history','财富趋势') }}</h2><p>{{ wallet.tr('Monthly values in','月度统计币种') }} {{ report.currency }}</p></div>
-          <select v-model="trend" class="filter-input" :aria-label="wallet.tr('Chart view','趋势图类型')"><option value="balance">{{ wallet.tr('Balances','资产负债') }}</option><option value="ledgers">{{ wallet.tr('By ledger','按账本') }}</option><option value="cash">{{ wallet.tr('Cash flow','收支') }}</option></select></div>
-          <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :label="wallet.tr('Monthly wealth history','月度财富趋势')" />
-          <div v-else class="chart-empty"><component :is="wallet.hidden ? EyeOff : LineChart" :size="30" :stroke-width="1.5" /><p>{{ wallet.hidden ? wallet.tr('Amounts are hidden','金额已隐藏') : wallet.tr('No history for this view yet','当前视图暂无历史数据') }}</p></div>
+        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p></div>
+          <select v-model="trend" class="filter-input" :aria-label="t('dashboard.chartView')"><option value="balance">{{ t('dashboard.balances') }}</option><option value="ledgers">{{ t('dashboard.byLedger') }}</option><option value="cash">{{ t('dashboard.cashFlow') }}</option></select></div>
+          <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :label="t('dashboard.monthlyWealthHistory')" />
+          <div v-else class="chart-empty"><component :is="wallet.hidden ? EyeOff : LineChart" :size="30" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noHistoryForThisViewYet') }}</p></div>
         </article>
-        <article class="panel allocation-panel"><div class="panel-heading"><div><h2>{{ wallet.tr('Asset allocation','资产分布') }}</h2><p>{{ allocations.some(item => item.amount === null) ? wallet.tr('Chart shows only fully valued groups','图中仅显示完成估值的分组') : wallet.tr('Breakdown of assets','按维度查看资产构成') }}</p></div>
-          <select v-model="dimension" class="filter-input" :aria-label="wallet.tr('Allocation dimension','资产分布维度')">
-            <option value="account_type">{{ wallet.tr('Account type','账户类型') }}</option><option value="ledger">{{ wallet.tr('Ledger','账本') }}</option><option value="ledger_type">{{ wallet.tr('Ledger type','账本类型') }}</option><option value="account">{{ wallet.tr('Account','账户') }}</option><option value="currency">{{ wallet.tr('Currency','币种') }}</option><option value="institution">{{ wallet.tr('Institution','机构') }}</option><option value="investable">{{ wallet.tr('Investable','可投资') }}</option>
+        <article class="panel allocation-panel"><div class="panel-heading"><div><h2>{{ t('dashboard.assetAllocation') }}</h2><p>{{ allocations.some(item => item.amount === null) ? t('dashboard.allocationIncomplete') : t('dashboard.allocationDescription') }}</p></div>
+          <select v-model="dimension" class="filter-input" :aria-label="t('dashboard.allocationDimension')">
+            <option value="account_type">{{ t('common.accountType') }}</option><option value="ledger">{{ t('common.ledger') }}</option><option value="ledger_type">{{ t('common.ledgerType') }}</option><option value="account">{{ t('common.account') }}</option><option value="currency">{{ t('common.currency') }}</option><option value="institution">{{ t('dashboard.institution') }}</option><option value="investable">{{ t('dashboard.investable') }}</option>
           </select></div>
-          <Chart v-if="!wallet.hidden && allocations.some(item => Number(item.amount) > 0)" class="donut" :option="pieOption" :label="wallet.tr('Asset allocation','资产分布')" />
-          <div v-else class="chart-empty donut-empty"><component :is="wallet.hidden ? EyeOff : Layers3" :size="28" :stroke-width="1.5" /><p>{{ wallet.hidden ? wallet.tr('Amounts are hidden','金额已隐藏') : wallet.tr('No valued assets yet','暂无已估值资产') }}</p></div>
+          <Chart v-if="!wallet.hidden && allocations.some(item => Number(item.amount) > 0)" class="donut" :option="pieOption" :label="t('dashboard.assetAllocation')" />
+          <div v-else class="chart-empty donut-empty"><component :is="wallet.hidden ? EyeOff : Layers3" :size="28" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noValuedAssetsYet') }}</p></div>
           <ul v-if="allocations.length" class="allocation-list"><li v-for="(item, index) in allocations" :key="item.name"><i :style="{background: chartPalette.colors[index % chartPalette.colors.length]}"></i><span>{{ item.name }}</span><strong>{{ fmt(item.amount) }}</strong></li></ul>
         </article>
       </div>
       <article class="panel ledger-overview">
-        <div class="panel-heading"><div><h2>{{ wallet.tr('Ledger balances','账本概览') }}</h2><p>{{ wallet.tr('Expand a ledger to view account balances and valuation dates.', '展开账本可查看账户余额及估值日期。') }}</p></div><RouterLink class="button secondary compact" to="/ledgers">{{ wallet.tr('Manage ledgers','管理账本') }}<ArrowUpRight :size="15" /></RouterLink></div>
-        <div v-if="!report.ledgers.length" class="empty"><Layers3 :size="30" :stroke-width="1.5" /><span>{{ wallet.tr('No ledgers in this view','当前视图暂无账本') }}</span><RouterLink class="text-button" to="/ledgers">{{ wallet.tr('Go to ledgers','前往账本') }}</RouterLink></div>
+        <div class="panel-heading"><div><h2>{{ t('dashboard.ledgerBalances') }}</h2><p>{{ t('dashboard.ledgerBalancesDescription') }}</p></div><RouterLink class="button secondary compact" to="/ledgers">{{ t('dashboard.manageLedgers') }}<ArrowUpRight :size="15" /></RouterLink></div>
+        <div v-if="!report.ledgers.length" class="empty"><Layers3 :size="30" :stroke-width="1.5" /><span>{{ t('dashboard.noLedgers') }}</span><RouterLink class="text-button" to="/ledgers">{{ t('common.goToLedgers') }}</RouterLink></div>
         <div v-for="ledger in report.ledgers" :key="ledger.id" class="ledger-group">
           <button class="ledger-row" :aria-expanded="openLedgerIds.includes(ledger.id)" @click="toggleLedger(ledger.id)">
-            <span class="ledger-icon" :style="{color: ledger.color}"><Layers3 :size="19" /></span><span class="ledger-row-name"><strong>{{ ledger.name }}</strong><small>{{ ledger.accounts.length }} {{ wallet.tr('accounts','个账户') }}</small></span>
-            <span class="ledger-row-amount"><strong>{{ fmt(ledger.net_worth) }}</strong><small>{{ wallet.tr('Net worth','净资产') }}</small></span><ChevronDown :size="17" :class="{ rotated: openLedgerIds.includes(ledger.id) }" />
+            <span class="ledger-icon" :style="{color: ledger.color}"><Layers3 :size="19" /></span><span class="ledger-row-name"><strong>{{ ledger.name }}</strong><small>{{ t('common.accountCount', ledger.accounts.length) }}</small></span>
+            <span class="ledger-row-amount"><strong>{{ fmt(ledger.net_worth) }}</strong><small>{{ t('common.netWorth') }}</small></span><ChevronDown :size="17" :class="{ rotated: openLedgerIds.includes(ledger.id) }" />
           </button>
           <div v-if="openLedgerIds.includes(ledger.id)" class="table-wrap nested-table">
-            <table><thead><tr><th>{{ wallet.tr('Account','账户') }}</th><th>{{ wallet.tr('Original balance','原币余额') }}</th><th>{{ wallet.tr('Converted','折算金额') }}</th><th>{{ wallet.tr('Snapshot','快照日期') }}</th><th>{{ wallet.tr('Rate source','汇率来源') }}</th></tr></thead>
-              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink><small>{{ label(item.balance_type, wallet.english) }}</small></td><td>{{ fmt(item.original, item.currency) }}</td><td>{{ fmt(item.converted) }}</td><td>{{ item.snapshot_date || '—' }}<small>{{ label(item.status, wallet.english) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ rate.rate_date }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? label(item.issue, wallet.english) : '—' }}</span></td></tr></tbody>
+            <table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('dashboard.originalBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('dashboard.snapshot') }}</th><th>{{ t('dashboard.rateSource') }}</th></tr></thead>
+              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink><small>{{ enumLabel(item.balance_type) }}</small></td><td>{{ fmt(item.original, item.currency) }}</td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
             </table>
           </div>
         </div>
       </article>
       <article class="panel">
-        <div class="panel-heading"><div><h2>{{ wallet.tr('Monthly financial activity','本月财务活动') }}</h2><p>{{ report.date.slice(0, 7) }} · {{ report.currency }}</p></div><RouterLink class="text-button" to="/finance">{{ wallet.tr('View records','查看记录') }}</RouterLink></div>
+        <div class="panel-heading"><div><h2>{{ t('dashboard.monthlyFinancialActivity') }}</h2><p>{{ formatDate(report.date, wallet.language, true) }} · {{ report.currency }}</p></div><RouterLink class="text-button" to="/finance">{{ t('dashboard.viewRecords') }}</RouterLink></div>
         <div class="mini-metrics">
-          <div><small>{{ wallet.tr('Recorded income','已记录收入') }}</small><strong>{{ fmt(report.recorded_income) }}</strong></div>
-          <div><small>{{ wallet.tr('Recorded expense','已记录支出') }}</small><strong>{{ fmt(report.recorded_expense) }}</strong></div>
-          <div><small>{{ wallet.tr('Investment P&L','投资损益') }}</small><strong>{{ fmt(report.recorded_investment_pl) }}</strong></div>
-          <div><small>{{ wallet.tr('Savings rate','储蓄率') }}</small><strong>{{ pct(report.savings_rate) }}</strong></div>
-          <div><small>{{ wallet.tr('Estimated expense','推算支出') }}</small><strong>{{ fmt(report.estimated_expense) }}</strong></div>
-          <div><small>{{ wallet.tr('Unexplained difference','未解释差额') }}</small><strong>{{ fmt(report.unexplained_difference) }}</strong></div>
+          <div><small>{{ t('dashboard.recordedIncome') }}</small><strong>{{ fmt(report.recorded_income) }}</strong></div>
+          <div><small>{{ t('dashboard.recordedExpense') }}</small><strong>{{ fmt(report.recorded_expense) }}</strong></div>
+          <div><small>{{ t('dashboard.investmentPL') }}</small><strong>{{ fmt(report.recorded_investment_pl) }}</strong></div>
+          <div><small>{{ t('dashboard.savingsRate') }}</small><strong>{{ pct(report.savings_rate) }}</strong></div>
+          <div><small>{{ t('dashboard.estimatedExpense') }}</small><strong>{{ fmt(report.estimated_expense) }}</strong></div>
+          <div><small>{{ t('dashboard.unexplainedDifference') }}</small><strong>{{ fmt(report.unexplained_difference) }}</strong></div>
         </div>
       </article>
       <article v-if="analytics" class="panel">
-        <div class="panel-heading"><div><h2>{{ wallet.tr('Historical comparison','历史对比') }}</h2><p>{{ wallet.tr('Net worth growth','净资产增长率') }} · {{ pct(report.growth_rate) }}</p></div></div>
-        <div class="table-wrap"><table><thead><tr><th>{{ wallet.tr('Date','日期') }}</th><th>{{ wallet.tr('Assets','资产') }}</th><th>{{ wallet.tr('Liabilities','负债') }}</th><th>{{ wallet.tr('Net worth','净资产') }}</th><th>{{ wallet.tr('Income','收入') }}</th><th>{{ wallet.tr('Expense','支出') }}</th></tr></thead>
-          <tbody><tr v-for="point in report.history" :key="point.date"><td>{{ point.date }}</td><td>{{ fmt(point.assets) }}</td><td>{{ fmt(point.liabilities) }}</td><td>{{ fmt(point.net_worth) }}</td><td>{{ fmt(point.recorded_income) }}</td><td>{{ fmt(point.recorded_expense) }}</td></tr></tbody></table></div>
+        <div class="panel-heading"><div><h2>{{ t('dashboard.historicalComparison') }}</h2><p>{{ t('dashboard.netWorthGrowth') }} · {{ pct(report.growth_rate) }}</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.assets') }}</th><th>{{ t('common.liabilities') }}</th><th>{{ t('common.netWorth') }}</th><th>{{ t('dashboard.income') }}</th><th>{{ t('dashboard.expense') }}</th></tr></thead>
+          <tbody><tr v-for="point in report.history" :key="point.date"><td>{{ formatDate(point.date, wallet.language) }}</td><td>{{ fmt(point.assets) }}</td><td>{{ fmt(point.liabilities) }}</td><td>{{ fmt(point.net_worth) }}</td><td>{{ fmt(point.recorded_income) }}</td><td>{{ fmt(point.recorded_expense) }}</td></tr></tbody></table></div>
       </article>
     </template>
   </section>

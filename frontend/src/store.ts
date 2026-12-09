@@ -1,7 +1,10 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from './api'
-import type { Ledger, User } from './types'
+import { defaultLanguage, i18n, supportedLanguage } from './i18n'
+import type { Language, Ledger, User } from './types'
+
+type ProfileFields = Pick<User, 'display_name' | 'base_currency' | 'language'>
 
 export const useWallet = defineStore('wallet', () => {
   const user = ref<User | null>(null)
@@ -13,11 +16,10 @@ export const useWallet = defineStore('wallet', () => {
   // The previous theme stored light by default, so only a choice of the new light palette overrides black and gold.
   const dark = ref(localStorage.getItem('wealth-theme') !== 'light-gold')
   const hidden = ref(localStorage.getItem('wealth-hidden') === 'true')
-  const savedLanguage = localStorage.getItem('wealth-language')
-  const language = ref(savedLanguage === 'en' ? 'en' : 'zh-CN')
-  const english = computed(() => (user.value?.language || language.value) === 'en')
-  const locale = computed(() => english.value ? 'en-US' : 'zh-CN')
-  const tr = (en: string, zh: string) => english.value ? en : zh
+  const savedLanguage = supportedLanguage(localStorage.getItem('wealth-language'))
+  const guestLanguage = ref(savedLanguage ?? defaultLanguage)
+  const language = computed(() => supportedLanguage(user.value?.language) ?? guestLanguage.value)
+  const savingProfile = ref(false)
 
   watch(dark, value => {
     const root = document.documentElement
@@ -26,19 +28,21 @@ export const useWallet = defineStore('wallet', () => {
     localStorage.setItem('wealth-theme', value ? 'dark' : 'light-gold')
   }, { immediate: true })
   watch(hidden, value => localStorage.setItem('wealth-hidden', String(value)))
-  watch(english, value => {
-    document.documentElement.lang = value ? 'en' : 'zh-CN'
-    localStorage.setItem('wealth-language', value ? 'en' : 'zh-CN')
-  }, { immediate: true })
+  watch(language, (value, previous) => {
+    i18n.global.locale.value = value
+    guestLanguage.value = value
+    document.documentElement.lang = value
+    if (previous !== undefined) localStorage.setItem('wealth-language', value)
+  }, { immediate: true, flush: 'sync' })
 
   async function bootstrap() {
     const result = await api.get<{ initialized: boolean; registration_enabled: boolean; setup_token_required: boolean;
-      default_language: 'en' | 'zh-CN'; default_currency: string }>('/auth/status')
+      default_language: Language; default_currency: string }>('/auth/status')
     initialized.value = result.data.initialized
     canRegister.value = result.data.registration_enabled
     setupTokenRequired.value = result.data.setup_token_required
     defaultCurrency.value = result.data.default_currency
-    if (!savedLanguage) language.value = result.data.default_language
+    if (!savedLanguage) guestLanguage.value = supportedLanguage(result.data.default_language) ?? defaultLanguage
     if (!initialized.value) return
     try { user.value = (await api.get<User>('/users/me')).data }
     catch (error) {
@@ -48,11 +52,30 @@ export const useWallet = defineStore('wallet', () => {
   async function refreshLedgers() {
     ledgers.value = (await api.get<Ledger[]>('/ledgers', { params: { include_archived: true } })).data
   }
+  async function saveProfile(fields: ProfileFields | Pick<ProfileFields, 'language'>) {
+    const account = user.value
+    if (!account || savingProfile.value) return false
+    savingProfile.value = true
+    try {
+      let updated: User
+      if ('display_name' in fields) {
+        updated = (await api.put<User>('/users/me', fields)).data
+      } else {
+        await api.patch('/users/me/language', fields)
+        updated = { ...account, language: fields.language }
+      }
+      if (user.value !== account) return false
+      user.value = updated
+      return true
+    } finally {
+      savingProfile.value = false
+    }
+  }
   async function logout() {
     await api.post('/auth/logout')
     user.value = null
     ledgers.value = []
   }
   return { user, initialized, canRegister, setupTokenRequired, defaultCurrency, ledgers, dark, hidden, language,
-    english, locale, tr, bootstrap, refreshLedgers, logout }
+    guestLanguage, savingProfile, bootstrap, refreshLedgers, saveProfile, logout }
 })

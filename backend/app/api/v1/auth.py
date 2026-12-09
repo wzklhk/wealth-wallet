@@ -5,7 +5,7 @@ from sqlalchemy import delete, func, select
 
 from ...config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE, REGISTRATION_ENABLED, SERVER_MODE
 from ...models import LoginSession, Membership, User
-from ...schemas import Credentials, NewUser, PasswordChange, Profile, Setup
+from ...schemas import Credentials, LanguagePreference, NewUser, PasswordChange, Profile, Setup
 from ...security import (
     Admin, COOKIE, DB, DUMMY_HASH, Viewer, check_setup_token, consume_login_attempt,
     digest, other_active_owners, passwords, start_session, verify,
@@ -98,6 +98,12 @@ def update_profile(item: Profile, db: DB, user: Viewer):
         setattr(user, field, value)
     db.commit()
     return public_user(user)
+
+
+@router.patch("/users/me/language", status_code=204)
+def update_language(item: LanguagePreference, db: DB, user: Viewer):
+    user.language = item.language
+    db.commit()
 
 
 @router.put("/users/me/password", status_code=204)

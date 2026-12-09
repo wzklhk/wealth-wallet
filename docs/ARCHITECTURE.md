@@ -1,6 +1,10 @@
 # 架构
 
-Vue 3、Vite、TypeScript、Element Plus、Pinia、Vue Router、Axios 和 ECharts 构成浏览器界面。所有数据来自 FastAPI `/api/v1`。后端通过 SQLAlchemy 访问 SQLite，使用 Alembic 迁移，使用 openpyxl 读写工作簿。FastAPI 可以同源托管前端构建产物。
+Vue 3、Vite、TypeScript、Vue I18n、Element Plus、Pinia、Vue Router、Axios 和 ECharts 构成浏览器界面。所有数据来自 FastAPI `/api/v1`。后端通过 SQLAlchemy 访问 SQLite，使用 Alembic 迁移，使用 openpyxl 读写工作簿。FastAPI 可以同源托管前端构建产物。
+
+界面文案维护在 `frontend/src/locales/`，页面通过 Vue I18n 的 `t()` 按键引用，新增文案时同步更新中英文语言包。登录后的语言来自用户资料，登录前优先使用浏览器保存的偏好，其次使用服务端的 `DEFAULT_LANGUAGE`。同一语言设置用于 Element Plus、图表、日期和金额展示。`frontend/src/api-errors.ts` 负责翻译界面可识别的 API 错误，保留 API 和导入导出文件的原有格式。
+
+登录后的语言按钮通过 `PATCH /api/v1/users/me/language` 更新当前账户的语言偏好。
 
 浏览器使用 HttpOnly 会话 Cookie。会话令牌以 SHA-256 摘要存储，密码以 Argon2id 存储。浏览器与 API 同源，写请求要求 `X-Wealth-Request: 1` 请求头。公开注册默认关闭，系统管理员管理用户，账本所有者管理成员。系统管理员仍须拥有账本成员资格才能通过财务 API 访问该账本。
 

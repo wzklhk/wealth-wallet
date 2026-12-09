@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CalendarClock, Pencil, Save } from 'lucide-vue-next'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
-import { label, localDate, money } from '../format'
+import { formatDate, localDate, money } from '../format'
+import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Account, Draft, LedgerTotals, Snapshot } from '../types'
 
+const { t } = useI18n()
 const wallet = useWallet()
 const tab = ref('update')
 const day = ref(localDate())
@@ -25,7 +29,7 @@ const edits = reactive<Record<string,{balance:string; notes:string}>>({})
 const key = (id: number) => day.value + ':' + id
 const groups = computed(() => [...new Set(draft.value.map(row => row.ledger_id))].map(id =>
   ({id,name:draft.value.find(row => row.ledger_id === id)?.ledger_name,rows:draft.value.filter(row => row.ledger_id === id)})))
-const fmt = (value: string | null | undefined, code: string) => money(value,code,wallet.locale,wallet.hidden)
+const fmt = (value: string | null | undefined, code: string) => money(value,code,wallet.language,wallet.hidden)
 const field = (row: Draft) => edits[key(row.id)] || {balance:row.current?.balance || '',notes:row.current?.notes || ''}
 const changed = computed(() => draft.value.filter(row => {
   const edit = edits[key(row.id)]
@@ -89,7 +93,7 @@ async function save() {
   const payload = [...items.value]
   const replacing = changed.value.some(row => row.current)
   if (replacing) {
-    try { await ElMessageBox.confirm(wallet.tr('Save changes to existing snapshots? Historical reports will recalculate.','确认修改已有快照？历史报表将重新计算。')) }
+    try { await confirm(t('snapshots.confirmUpdate')) }
     catch { return }
   }
   busy.value = true; error.value = ''
@@ -97,7 +101,7 @@ async function save() {
     await api.post('/snapshots/batch',{items:payload,confirm_changes:replacing})
     for (const row of payload) delete edits[row.snapshot_date + ':' + row.account_id]
     await load()
-    ElMessage.success(wallet.tr('Balances saved','已保存余额'))
+    ElMessage.success(t('snapshots.balancesSaved'))
   } catch (err) { error.value = errorMessage(err) }
   finally { busy.value = false }
 }
@@ -115,31 +119,31 @@ function edit(row: Snapshot) {
 </script>
 
 <template>
-  <div class="page-heading"><div><h1>{{ wallet.tr('Balance snapshots','余额快照') }}</h1><p>{{ wallet.tr('Enter confirmed balances or review earlier snapshots.','按日期批量录入实际余额，或查看历史快照。') }}</p></div><button v-if="tab === 'update'" class="button primary" :disabled="!items.length || !valid || busy" @click="save"><Save :size="17" />{{ wallet.tr('Save balances','保存余额') }}<span v-if="items.length">· {{ items.length }}</span></button></div>
-  <div class="tabs"><button :class="{active:tab === 'update'}" @click="tab = 'update'">{{ wallet.tr('Update balances','更新余额') }}</button><button :class="{active:tab === 'history'}" @click="tab = 'history'">{{ wallet.tr('History','快照历史') }}</button></div>
+  <div class="page-heading"><div><h1>{{ t('snapshots.balanceSnapshots') }}</h1><p>{{ t('snapshots.description') }}</p></div><button v-if="tab === 'update'" class="button primary" :disabled="!items.length || !valid || busy" @click="save"><Save :size="17" />{{ t('snapshots.saveBalances') }}<span v-if="items.length">· {{ items.length }}</span></button></div>
+  <div class="tabs"><button :class="{active:tab === 'update'}" @click="tab = 'update'">{{ t('common.updateBalances') }}</button><button :class="{active:tab === 'history'}" @click="tab = 'history'">{{ t('snapshots.history') }}</button></div>
   <p v-if="error" class="notice error" role="alert">{{ error }}</p>
   <template v-if="tab === 'update'">
-    <div class="filter-bar"><label class="filter-label">{{ wallet.tr('Snapshot date','快照日期') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ wallet.tr('Press Enter for the next row. Blank balances are skipped.','按 Enter 跳到下一行。留空的余额不会保存。') }}</span></div>
-    <p v-if="!valid" class="notice error">{{ wallet.tr('Enter nonnegative numbers without separators.','请输入不含分隔符的非负金额。') }}</p>
+    <div class="filter-bar"><label class="filter-label">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ t('snapshots.entryHint') }}</span></div>
+    <p v-if="!valid" class="notice error">{{ t('snapshots.invalidBalance') }}</p>
     <p v-if="previewError" class="notice warning">{{ previewError }}</p>
-    <div v-if="!groups.length" class="panel empty"><CalendarClock :size="34" /><p>{{ wallet.tr('No editable accounts for this date.','该日期暂无可编辑账户。') }}</p><RouterLink class="text-button" to="/accounts">{{ wallet.tr('Go to accounts','前往账户') }}</RouterLink></div>
+    <div v-if="!groups.length" class="panel empty"><CalendarClock :size="34" /><p>{{ t('snapshots.noEditableAccountsForThisDate') }}</p><RouterLink class="text-button" to="/accounts">{{ t('snapshots.goToAccounts') }}</RouterLink></div>
     <article v-for="group in groups" :key="group.id" class="panel">
-      <div class="panel-heading"><div><h2>{{ group.name }}</h2><p>{{ group.rows.length }} {{ wallet.tr('accounts','个账户') }}</p></div></div>
-      <div class="table-wrap"><table class="snapshot-table"><thead><tr><th>{{ wallet.tr('Account','账户') }}</th><th>{{ wallet.tr('Currency','原币') }}</th><th>{{ wallet.tr('Previous balance','上期余额') }}</th><th>{{ wallet.tr('Current balance','本期余额') }}</th><th>{{ wallet.tr('Change','原币变化') }}</th><th>{{ wallet.tr('Notes','备注') }}</th></tr></thead>
-      <tbody><tr v-for="row in group.rows" :key="row.id"><td><strong>{{ row.name }}</strong><small>{{ label(row.balance_type,wallet.english) }}<span v-if="row.current"> · {{ wallet.tr('Saved','已保存') }}</span></small></td><td>{{ row.currency }}</td><td>{{ fmt(row.previous?.balance,row.currency) }}<small>{{ row.previous?.snapshot_date || wallet.tr('No earlier balance','无上期余额') }}</small></td>
-        <td><input :id="'balance-' + row.id" :type="wallet.hidden ? 'password' : 'text'" inputmode="decimal" data-balance-input :aria-label="row.name + ' ' + wallet.tr('balance','余额')" :value="field(row).balance" placeholder="—" :disabled="busy" @input="update(row,'balance',$event)" @keydown.enter.prevent="nextInput" /></td><td>{{ fmt(changes[row.id],row.currency) }}</td><td><input :aria-label="row.name + ' ' + wallet.tr('notes','备注')" :value="field(row).notes" maxlength="2000" :disabled="busy" @input="update(row,'notes',$event)" /></td></tr></tbody></table></div>
+      <div class="panel-heading"><div><h2>{{ group.name }}</h2><p>{{ t('common.accountCount', group.rows.length) }}</p></div></div>
+      <div class="table-wrap"><table class="snapshot-table"><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('common.originalCurrency') }}</th><th>{{ t('snapshots.previousBalance') }}</th><th>{{ t('snapshots.currentBalance') }}</th><th>{{ t('snapshots.change') }}</th><th>{{ t('common.notes') }}</th></tr></thead>
+      <tbody><tr v-for="row in group.rows" :key="row.id"><td><strong>{{ row.name }}</strong><small>{{ enumLabel(row.balance_type) }}<span v-if="row.current"> · {{ t('snapshots.saved') }}</span></small></td><td>{{ row.currency }}</td><td>{{ fmt(row.previous?.balance,row.currency) }}<small>{{ row.previous ? formatDate(row.previous.snapshot_date, wallet.language) : t('snapshots.noEarlierBalance') }}</small></td>
+        <td><input :id="'balance-' + row.id" :type="wallet.hidden ? 'password' : 'text'" inputmode="decimal" data-balance-input :aria-label="t('snapshots.balanceInput', { account: row.name })" :value="field(row).balance" placeholder="—" :disabled="busy" @input="update(row,'balance',$event)" @keydown.enter.prevent="nextInput" /></td><td>{{ fmt(changes[row.id],row.currency) }}</td><td><input :aria-label="t('snapshots.notesInput', { account: row.name })" :value="field(row).notes" maxlength="2000" :disabled="busy" @input="update(row,'notes',$event)" /></td></tr></tbody></table></div>
     </article>
-    <article v-if="previews.length" class="panel"><div class="panel-heading"><div><h2>{{ wallet.tr('Valuation preview','估值预览') }}</h2><p>{{ day }}</p></div></div>
-      <div class="table-wrap"><table><thead><tr><th>{{ wallet.tr('Ledger','账本') }}</th><th>{{ wallet.tr('Assets','资产') }}</th><th>{{ wallet.tr('Liabilities','负债') }}</th><th>{{ wallet.tr('Net worth','净资产') }}</th></tr></thead><tbody>
-        <tr v-for="row in previews" :key="row.id"><td>{{ row.name }}<small v-if="!row.complete">{{ wallet.tr('Incomplete valuation','估值不完整') }}</small></td><td>{{ fmt(row.assets,row.currency) }}</td><td>{{ fmt(row.liabilities,row.currency) }}</td><td>{{ fmt(row.net_worth,row.currency) }}</td></tr>
+    <article v-if="previews.length" class="panel"><div class="panel-heading"><div><h2>{{ t('snapshots.valuationPreview') }}</h2><p>{{ formatDate(day, wallet.language) }}</p></div></div>
+      <div class="table-wrap"><table><thead><tr><th>{{ t('common.ledger') }}</th><th>{{ t('common.assets') }}</th><th>{{ t('common.liabilities') }}</th><th>{{ t('common.netWorth') }}</th></tr></thead><tbody>
+        <tr v-for="row in previews" :key="row.id"><td>{{ row.name }}<small v-if="!row.complete">{{ t('snapshots.incompleteValuation') }}</small></td><td>{{ fmt(row.assets,row.currency) }}</td><td>{{ fmt(row.liabilities,row.currency) }}</td><td>{{ fmt(row.net_worth,row.currency) }}</td></tr>
       </tbody></table></div>
     </article>
   </template>
   <template v-else>
-    <div class="filter-bar"><select v-model="filterAccount" class="filter-input" :aria-label="wallet.tr('Account','账户')"><option value="">{{ wallet.tr('All accounts','全部账户') }}</option><option v-for="row in accounts" :key="row.id" :value="row.id">{{ row.name }} · {{ row.currency }}</option></select></div>
-    <div v-if="!history.length" class="panel empty">{{ wallet.tr('No snapshots in this view.','当前视图暂无快照。') }}</div>
-    <article v-else class="panel table-wrap"><table><thead><tr><th>{{ wallet.tr('Date','日期') }}</th><th>{{ wallet.tr('Account','账户') }}</th><th>{{ wallet.tr('Balance','余额') }}</th><th>{{ wallet.tr('Notes','备注') }}</th><th>{{ wallet.tr('Actions','操作') }}</th></tr></thead>
-      <tbody><tr v-for="row in history" :key="row.id"><td>{{ row.snapshot_date }}</td><td>{{ accountMap.get(row.account_id)?.name || row.account_id }}</td><td>{{ fmt(row.balance,row.currency) }}</td><td>{{ row.notes || '—' }}</td><td><button v-if="accountMap.has(row.account_id) && accountMap.get(row.account_id)?.role !== 'VIEWER'" class="icon-button" :title="wallet.tr('Edit','编辑')" @click="edit(row)"><Pencil :size="16" /></button></td></tr></tbody></table></article>
-    <div v-if="offset || history.length === limit" class="pagination"><button class="button secondary compact" :disabled="!offset" @click="offset -= limit">{{ wallet.tr('Previous','上一页') }}</button><button class="button secondary compact" :disabled="history.length < limit" @click="offset += limit">{{ wallet.tr('Next','下一页') }}</button></div>
+    <div class="filter-bar"><select v-model="filterAccount" class="filter-input" :aria-label="t('common.account')"><option value="">{{ t('snapshots.allAccounts') }}</option><option v-for="row in accounts" :key="row.id" :value="row.id">{{ row.name }} · {{ row.currency }}</option></select></div>
+    <div v-if="!history.length" class="panel empty">{{ t('snapshots.noSnapshotsInThisView') }}</div>
+    <article v-else class="panel table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.account') }}</th><th>{{ t('common.balance') }}</th><th>{{ t('common.notes') }}</th><th>{{ t('common.actions') }}</th></tr></thead>
+      <tbody><tr v-for="row in history" :key="row.id"><td>{{ formatDate(row.snapshot_date, wallet.language) }}</td><td>{{ accountMap.get(row.account_id)?.name || row.account_id }}</td><td>{{ fmt(row.balance,row.currency) }}</td><td>{{ row.notes || '—' }}</td><td><button v-if="accountMap.has(row.account_id) && accountMap.get(row.account_id)?.role !== 'VIEWER'" class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button></td></tr></tbody></table></article>
+    <div v-if="offset || history.length === limit" class="pagination"><button class="button secondary compact" :disabled="!offset" @click="offset -= limit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="history.length < limit" @click="offset += limit">{{ t('common.next') }}</button></div>
   </template>
 </template>

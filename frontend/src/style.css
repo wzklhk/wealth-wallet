@@ -320,13 +320,15 @@ summary { cursor: pointer; }
   .mobile-brand { display: inline-flex; width: min(100%,390px); margin-bottom: 25px; }
 }
 @media (max-width: 470px) {
+  .breadcrumbs { min-width: 0; }
   .breadcrumbs .breadcrumb-root { display: none; }
+  .breadcrumbs strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .page-heading { align-items: flex-start; flex-direction: column; margin-bottom: 17px; }
   .summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .metric-primary { grid-column: 1 / -1; }
   .metric-card { min-height: 111px; padding: 10px 12px; }
   .ledger-grid { grid-template-columns: minmax(0,1fr); }
   .mini-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .top-actions { gap: 4px; }
+  .top-actions { gap: 4px; flex-shrink: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
