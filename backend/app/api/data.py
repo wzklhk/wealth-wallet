@@ -8,10 +8,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import select
 
-from ...maintenance import backup, sqlite_path
-from ...models import Ledger, Membership
-from ...security import Admin, DB, Viewer, ledger_access
-from ...services.workbooks import export_entries, import_entries, uploaded_rows, xlsx_bytes
+from ..maintenance import backup, sqlite_path
+from ..models import Ledger, Membership
+from ..security import Admin, DB, Viewer, ledger_access
+from ..services.workbooks import export_entries, import_entries, uploaded_rows, xlsx_bytes
 
 router = APIRouter(tags=["Import, export and backup"])
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -59,7 +59,7 @@ def export_data(format: str, db: DB, user: Viewer, ledger_id: Annotated[list[int
 
 @router.post("/backups")
 def create_backup(db: DB, admin: Admin):
-    from ...config import BACKUP_DIR
+    from ..config import BACKUP_DIR
     db.rollback()
     try:
         path = backup(sqlite_path(str(db.bind.url)), BACKUP_DIR)

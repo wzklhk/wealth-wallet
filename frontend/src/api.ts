@@ -3,7 +3,7 @@ import { translateApiDetail, translateValidation } from './api-errors'
 import { i18n } from './i18n'
 
 export const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: '/api',
   headers: { 'X-Wealth-Request': '1' },
   paramsSerializer: { indexes: null },
   timeout: 30000,

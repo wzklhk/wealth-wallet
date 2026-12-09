@@ -4,11 +4,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ...schemas import Currency, SnapshotBatch
-from ...security import DB, Viewer, account_access
-from ...services.entries import latest_snapshot, save_snapshot
-from ...services.money import as_major, decimal_text
-from ...services.reporting import asset_allocations, finance_totals, months, pick_ledgers, valuation
+from ..schemas import Currency, SnapshotBatch
+from ..security import DB, Viewer, account_access
+from ..services.entries import latest_snapshot, save_snapshot
+from ..services.money import as_major, decimal_text
+from ..services.reporting import asset_allocations, finance_totals, months, pick_ledgers, valuation
 
 router = APIRouter(tags=["Dashboard and analytics"])
 

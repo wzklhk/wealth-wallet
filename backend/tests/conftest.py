@@ -27,7 +27,7 @@ def app(tmp_path, monkeypatch):
 @pytest.fixture()
 def admin(app):
     with TestClient(app, headers=HEADERS) as client:
-        result = client.post("/api/v1/auth/setup", json={
+        result = client.post("/api/auth/setup", json={
             "username": "owner", "password": PASSWORD, "display_name": "Owner",
         })
         assert result.status_code == 201, result.text

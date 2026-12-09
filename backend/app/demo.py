@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .api.v1.auth import create_user
+from .api.auth import create_user
 from .config import DATABASE_URL
 from .db import build_engine
 from .models import User

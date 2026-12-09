@@ -9,7 +9,7 @@ from app.maintenance import restore
 from app.services.workbooks import xlsx_bytes
 from conftest import HEADERS, PASSWORD
 
-API = "/api/v1"
+API = "/api"
 
 
 def call(client, method, endpoint, *, status=200, **kwargs):
