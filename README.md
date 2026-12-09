@@ -6,10 +6,20 @@
 
 安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，运行时可离线。
 
-- Windows 下双击根目录的 `run.bat`，也可以在 PowerShell 中运行 `./run.bat`。
-- 在 Linux 或 macOS 中运行 `bash scripts/start-local.sh`。
+- Windows 下在项目根目录打开 PowerShell，运行 `.\run.ps1`。如果 PowerShell 的执行策略阻止了脚本运行，可用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` 单独启动一次。
+- 在 Linux 或 macOS 中运行 `bash run.sh`。
 
-看到终端显示 `Uvicorn running on` 后，打开 [Wealth Wallet](http://127.0.0.1:8000)，在首次设置页创建管理员。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
+两个脚本接受相同的命令，例如 `.\run.ps1 dev` 或 `bash run.sh dev`。
+
+| 命令 | 行为 |
+| --- | --- |
+| 无参数或 `default` | 构建前端、执行数据库迁移并启动 FastAPI |
+| `build` | 仅构建前端，产物位于 `frontend/dist/` |
+| `start` | 使用已有前端产物，执行数据库迁移并启动 FastAPI |
+| `dev` | 执行数据库迁移并启动支持热重载的 FastAPI 和 Vite，从 [Vite](http://127.0.0.1:5173) 访问 |
+| `help` | 显示用法，也可使用 `-h` 或 `--help` |
+
+默认启动后，看到终端显示 `Uvicorn running on`，就可以打开 [Wealth Wallet](http://127.0.0.1:8000)。首次访问时，在设置页创建管理员。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
 
 创建账本与账户后，在余额快照页面登记余额。外币余额可在设置中填入历史汇率。添加其他用户需要系统管理员权限；在账本页面分配成员角色。
 
