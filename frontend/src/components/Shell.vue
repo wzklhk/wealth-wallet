@@ -6,7 +6,7 @@ import { WalletCards, LayoutDashboard, Layers3, Landmark, CalendarClock, ArrowDo
   ChartNoAxesCombined, Settings, Eye, EyeOff, Moon, Sun, LogOut, Menu, X, ChevronRight } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
-import LanguageSelect from './LanguageSelect.vue'
+import LanguageMenu from './LanguageMenu.vue'
 import { useWallet } from '../store'
 import type { Language } from '../types'
 
@@ -61,7 +61,7 @@ async function logout() {
           <span class="breadcrumb-root">{{ t('navigation.workspace') }}</span><ChevronRight class="breadcrumb-root" :size="14" /><strong>{{ activeTitle }}</strong>
         </div>
         <div class="top-actions">
-          <LanguageSelect :model-value="wallet.language" class="topbar-language"
+          <LanguageMenu :model-value="wallet.language"
             :disabled="wallet.savingProfile" @update:model-value="switchLanguage" />
           <button class="icon-button" :title="t('navigation.amountPrivacy')" :aria-label="t('navigation.amountPrivacy')" :aria-pressed="wallet.hidden" @click="wallet.hidden = !wallet.hidden"><component :is="wallet.hidden ? EyeOff : Eye" :size="19" /></button>
           <button class="icon-button" :title="t('navigation.switchAppearance')" :aria-label="t('navigation.switchAppearance')" :aria-pressed="wallet.dark" @click="wallet.dark = !wallet.dark"><component :is="wallet.dark ? Sun : Moon" :size="18" /></button>

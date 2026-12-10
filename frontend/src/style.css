@@ -318,8 +318,7 @@ td > input { width: 100%; min-width: 108px; }
 .auth-graphic-icon { position: absolute; left: 48%; top: 47%; transform: translate(-50%,-50%); color: var(--action); background: #342719; border: 1px solid #eac17368; width: 101px; height: 101px; border-radius: 27px; display: grid; place-items: center; box-shadow: 0 16px 42px #0006; }
 .auth-footer { display: flex; align-items: center; gap: 8px; color: #d7c6aa; font-size: 13px; }
 .auth-entry { position: relative; display: grid; align-content: center; justify-items: center; padding: 75px 22px 35px; }
-.auth-entry > .login-language { position: absolute; top: 22px; right: 24px; width: 132px; }
-.top-actions > .topbar-language { width: 132px; }
+.auth-entry > .login-language { position: absolute; top: 22px; right: 24px; }
 .auth-form { width: min(100%,390px); gap: 15px; }
 .auth-form h2 { font-size: clamp(25px,3.2vw,34px); line-height: 1.1; letter-spacing: -.05em; }
 .auth-form > p:not(.notice) { color: var(--muted); margin-top: -6px; margin-bottom: 6px; }
@@ -363,7 +362,6 @@ td > input { width: 100%; min-width: 108px; }
   .ledger-grid { grid-template-columns: minmax(0,1fr); }
   .mini-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .top-actions { gap: 4px; flex-shrink: 0; }
-  .top-actions > .topbar-language { width: 104px; }
 }
 @media (max-width: 360px) { .filter-bar .filter-control { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

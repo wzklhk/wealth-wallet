@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { ArrowRight, Layers3, ShieldCheck, WalletCards } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
-import LanguageSelect from '../components/LanguageSelect.vue'
+import LanguageMenu from '../components/LanguageMenu.vue'
 import { useWallet } from '../store'
 import type { User } from '../types'
 
@@ -39,7 +39,7 @@ async function submit() {
       <div class="auth-footer"><ShieldCheck :size="17" />{{ t('auth.tagline') }}</div>
     </section>
     <section class="auth-entry">
-      <LanguageSelect v-model="wallet.guestLanguage" class="login-language" :disabled="busy" />
+      <LanguageMenu v-model="wallet.guestLanguage" class="login-language" :disabled="busy" />
       <div class="mobile-brand brand"><span class="brand-mark"><WalletCards :size="22" /></span>{{ t('common.appName') }}</div>
       <form class="auth-form" @submit.prevent="submit">
         <h2>{{ t('auth.welcomeBack') }}</h2>
