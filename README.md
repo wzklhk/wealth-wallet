@@ -6,7 +6,7 @@
 
 安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，运行时可离线。
 
-SQLite 默认使用 SQLCipher 加密。首次启动前，将 `.env.example` 复制为 `.env`，并设置随机的 `SQLITE_PASSWORD`。如需使用明文 SQLite，在 `.env` 中设置 `SQLITE_ENCRYPTION=false`。已有数据库的切换步骤见 [部署与运维](docs/DEPLOYMENT.md#sqlite-加密与格式转换)。
+SQLite 默认使用 SQLCipher 加密。首次创建加密库时，程序会将缺失的 `SQLITE_PASSWORD` 自动生成并写入 `.env`。如需使用明文 SQLite，在 `.env` 中设置 `SQLITE_ENCRYPTION=false`。已有加密库需要原口令。配置和格式转换步骤见 [部署与运维](docs/DEPLOYMENT.md#sqlite-加密与格式转换)。
 
 - Windows 下在项目根目录打开 PowerShell，运行 `.\run.ps1`。如果 PowerShell 的执行策略阻止了脚本运行，可用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` 单独启动一次。
 - 在 Linux 或 macOS 中运行 `bash run.sh`。
@@ -21,7 +21,7 @@ SQLite 默认使用 SQLCipher 加密。首次启动前，将 `.env.example` 复�
 | `dev` | 执行数据库迁移并启动支持热重载的 FastAPI 和 Vite，从 [Vite](http://127.0.0.1:5173) 访问 |
 | `help` | 显示用法，也可使用 `-h` 或 `--help` |
 
-默认启动后，看到终端显示 `Uvicorn running on`，就可以打开 [财富钱包](http://127.0.0.1:8888) 登录。空数据库首次启动时会自动创建管理员 `admin`。本地启动时若未设置 `ADMIN_PASSWORD`，程序会在首次启动的终端输出随机初始密码。系统管理员登录后可在「设置 → 账号管理」创建账号。创建账号和修改密码时都要输入两遍新密码，至少 8 个字符，无需满足特定字符组合。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
+默认启动后，看到终端显示 `Uvicorn running on`，就可以打开 [财富钱包](http://127.0.0.1:8888) 登录。空数据库首次启动时会自动创建管理员 `admin`。如果没有预设 `ADMIN_PASSWORD`，在 `.env` 中查看自动生成的初始密码。系统管理员登录后可在「设置 → 账号管理」创建账号。创建账号和修改密码时都要输入两遍新密码，至少 8 个字符，无需满足特定字符组合。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
 
 创建账本与账户后，在余额快照页面登记余额和币种。欠款填写负数，例如信用卡欠款 500 元填 `-500`。同一账户的每笔快照可以使用不同币种。外币余额可在设置中手动填入汇率，也可点击「获取汇率」联网填入参考报价，再确认保存。账本所有者可在账本页面分配成员角色。
 

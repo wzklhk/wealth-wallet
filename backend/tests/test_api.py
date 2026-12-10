@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
+from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 from sqlalchemy.orm import Session
@@ -137,20 +138,37 @@ def test_auth_password_session_and_csrf(app, admin):
         sign_in(admin, "admin", "a-different-password")
 
 
-def test_first_start_creates_admin_once(app, monkeypatch, capsys):
+def test_first_start_creates_admin_once(app, env_file, monkeypatch, capsys):
     monkeypatch.delenv("ADMIN_PASSWORD")
+    env_file.write_text("APP_NAME=Test wallet\nADMIN_PASSWORD=\n", encoding="utf-8")
     with TestClient(app, headers=HEADERS) as visitor:
-        initial_password = capsys.readouterr().out.strip().removeprefix("Initial password for admin: ")
+        settings = dotenv_values(env_file)
+        assert settings["APP_NAME"] == "Test wallet"
+        initial_password = settings["ADMIN_PASSWORD"]
+        assert initial_password and initial_password not in capsys.readouterr().out
         profile = sign_in(visitor, "admin", initial_password).json()
         assert profile["is_admin"] and profile["is_active"]
         assert call(visitor, "GET", "/users").json() == [profile]
         assert call(visitor, "GET", "/ledgers").json() == []
 
-    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     with TestClient(app, headers=HEADERS) as visitor:
         assert capsys.readouterr().out == ""
         assert sign_in(visitor, "admin", initial_password).json() == profile
         assert call(visitor, "GET", "/users").json() == [profile]
+
+
+def test_existing_admin_without_password_prompts_and_keeps_account(app, env_file, monkeypatch):
+    with TestClient(app, headers=HEADERS) as visitor:
+        original = sign_in(visitor, "admin").json()
+
+    monkeypatch.delenv("ADMIN_PASSWORD")
+    with pytest.raises(RuntimeError, match="original ADMIN_PASSWORD"), TestClient(app):
+        pass
+    assert not env_file.exists()
+
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    with TestClient(app, headers=HEADERS) as visitor:
+        assert sign_in(visitor, "admin").json() == original
 
 
 def test_only_admin_can_create_users_and_new_passwords_require_eight_characters(app, admin):
@@ -185,12 +203,7 @@ def test_existing_installation_preserves_its_admin(app):
         assert call(visitor, "GET", "/users").json() == [owner]
 
 
-def test_server_start_requires_configured_admin_password(app, monkeypatch, capsys):
-    monkeypatch.setattr("app.api.auth.SERVER_MODE", True)
-    monkeypatch.delenv("ADMIN_PASSWORD")
-    with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"), TestClient(app):
-        pass
-
+def test_first_start_validates_configured_admin_password(app, monkeypatch, capsys):
     monkeypatch.setenv("ADMIN_PASSWORD", "!!!!!!!")
     with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"), TestClient(app):
         pass

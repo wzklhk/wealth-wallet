@@ -1,13 +1,62 @@
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.util import CommandError
+from dotenv import dotenv_values
 from sqlalchemy.exc import OperationalError
 
 from app.db import SQLITE_ERRORS, connect_sqlite
 from app.maintenance import convert, restore
-from conftest import SQLITE_PASSWORD
+from conftest import BACKEND, SQLITE_PASSWORD
+
+
+def test_first_migration_saves_password_and_existing_file_requires_it(tmp_path, env_file, sqlite_encryption, monkeypatch):
+    database = tmp_path / "wallet.sqlite3"
+    monkeypatch.setattr("app.config.DATABASE_URL", f"sqlite:///{database.as_posix()}")
+    monkeypatch.delenv("SQLITE_PASSWORD")
+    env_file.write_text("APP_NAME=Test wallet\nSQLITE_PASSWORD=\n", encoding="utf-8")
+    migration = Config(str(BACKEND / "alembic.ini"))
+
+    command.upgrade(migration, "head")
+    settings = dotenv_values(env_file)
+    password = settings["SQLITE_PASSWORD"]
+    assert password and password == os.environ["SQLITE_PASSWORD"]
+    assert settings["APP_NAME"] == "Test wallet"
+    assert not database.read_bytes().startswith(b"SQLite format 3\x00")
+
+    monkeypatch.delenv("SQLITE_PASSWORD")
+    command.upgrade(migration, "head")
+    assert dotenv_values(env_file)["SQLITE_PASSWORD"] == password
+
+    env_file.write_text("APP_NAME=Test wallet\n", encoding="utf-8")
+    monkeypatch.delenv("SQLITE_PASSWORD")
+    before = database.read_bytes()
+    with pytest.raises(CommandError, match="original SQLITE_PASSWORD"):
+        command.upgrade(migration, "head")
+    assert database.read_bytes() == before
+    assert "SQLITE_PASSWORD" not in dotenv_values(env_file)
+
+
+@pytest.mark.parametrize("sqlite_encryption", [False], indirect=True)
+def test_plaintext_migration_skips_password_and_enabling_encryption_reports_conversion(
+    tmp_path, env_file, sqlite_encryption, monkeypatch,
+):
+    database = tmp_path / "wallet.sqlite3"
+    monkeypatch.setattr("app.config.DATABASE_URL", f"sqlite:///{database.as_posix()}")
+    migration = Config(str(BACKEND / "alembic.ini"))
+    command.upgrade(migration, "head")
+    assert database.read_bytes().startswith(b"SQLite format 3\x00")
+    assert not env_file.exists()
+
+    monkeypatch.setattr("app.config.SQLITE_ENCRYPTION", True)
+    with pytest.raises(CommandError, match="app.maintenance encrypt"):
+        command.upgrade(migration, "head")
+    assert not env_file.exists()
 
 
 def test_encrypted_database_requires_correct_password(app, monkeypatch):

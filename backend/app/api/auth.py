@@ -1,13 +1,11 @@
-import os
-import secrets
-
 from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE, SERVER_MODE
+from ..bootstrap import CredentialSetupError, configured_password, initial_password
+from ..config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE
 from ..models import LoginSession, Membership, User
 from ..schemas import (
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, Credentials, LanguagePreference, NewUser, PasswordChange, Profile,
@@ -39,15 +37,17 @@ def initialize_admin(engine: Engine) -> None:
     with Session(engine) as db:
         if engine.dialect.name == "sqlite":
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        configured = configured_password("ADMIN_PASSWORD")
         if db.scalar(select(User.id).limit(1)):
+            if not configured and db.scalar(select(User.id).where(User.username == "admin")) is not None:
+                raise CredentialSetupError("The existing admin account needs its original ADMIN_PASSWORD in .env.")
             return
 
-        configured = os.getenv("ADMIN_PASSWORD", "")
-        if (configured or SERVER_MODE) and not PASSWORD_MIN_LENGTH <= len(configured) <= PASSWORD_MAX_LENGTH:
+        password = configured or initial_password("ADMIN_PASSWORD")
+        if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
             raise RuntimeError(
                 f"Set ADMIN_PASSWORD to {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} characters before first startup"
             )
-        password = configured or secrets.token_urlsafe(24)
         try:
             create_user(db, NewUser(username="admin", display_name="Admin", password=password), admin=True)
             db.commit()
@@ -56,9 +56,6 @@ def initialize_admin(engine: Engine) -> None:
             if db.scalar(select(User.id).where(User.username == "admin")):
                 return
             raise
-
-    if not configured:
-        print(f"Initial password for admin: {password}", flush=True)
 
 
 @router.get("/auth/status")

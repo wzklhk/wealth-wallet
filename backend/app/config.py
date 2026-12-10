@@ -4,7 +4,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(ROOT / ".env")
+ENV_FILE = Path(os.getenv("WEALTH_WALLET_ENV_FILE", str(ROOT / ".env"))).resolve()
+for name in ("SQLITE_PASSWORD", "ADMIN_PASSWORD"):
+    if not os.getenv(name, "").strip():
+        os.environ.pop(name, None)
+load_dotenv(ENV_FILE)
 
 
 def local_path(value: str) -> Path:

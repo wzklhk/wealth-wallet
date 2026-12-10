@@ -17,7 +17,10 @@ SQLITE_ERRORS = (sqlite3.Error, sqlcipher.Error)
 def sqlite_password() -> str:
     password = os.getenv("SQLITE_PASSWORD", "")
     if not password.strip() or "\0" in password:
-        raise sqlcipher.OperationalError("Set SQLITE_PASSWORD to a non-blank SQLite encryption password")
+        raise sqlcipher.OperationalError(
+            "Set SQLITE_PASSWORD to a non-blank SQLite encryption password. "
+            "Use the original password for an existing encrypted database."
+        )
     return password
 
 

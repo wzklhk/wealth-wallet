@@ -8,6 +8,7 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONPATH=/app/backend PYTHONUNBUFFERED=1 APP_HOST=0.0.0.0 APP_ENV=server
+ENV WEALTH_WALLET_ENV_FILE=/app/data/.env
 RUN groupadd -r wallet && useradd --no-log-init -m -r -g wallet wallet \
     && install -d -o wallet -g wallet /app/data /app/backups
 COPY backend/ /app/backend/

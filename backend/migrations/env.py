@@ -1,5 +1,7 @@
 from alembic import context
+from alembic.util import CommandError
 
+from app.bootstrap import CredentialSetupError, prepare_sqlite_password
 from app.config import DATABASE_URL
 from app.db import build_engine
 from app.models import Base
@@ -10,6 +12,10 @@ if context.is_offline_mode():
     with context.begin_transaction():
         context.run_migrations()
 else:
+    try:
+        prepare_sqlite_password(DATABASE_URL)
+    except CredentialSetupError as error:
+        raise CommandError(str(error)) from error
     engine = build_engine(DATABASE_URL)
     try:
         with engine.begin() as connection:

@@ -4,13 +4,13 @@
 
 使用 `dev` 启动开发环境时，从 `http://127.0.0.1:5173` 访问。Vite 将 `/api` 转发至 FastAPI，代理地址默认跟随后端的 `APP_HOST` 和 `APP_PORT`，也可以通过 `WEALTH_API_ORIGIN` 指定。
 
-空数据库首次启动时会创建管理员 `admin`，可以预先通过 `.env` 中的 `ADMIN_PASSWORD` 设置 8–128 个字符的初始密码。本地模式留空时，程序会生成随机密码并在首次启动的终端输出 `Initial password for admin`。已有用户的数据库继续使用原账号和密码。只有系统管理员可在「设置 → 账号管理」创建账号。
+空数据库首次启动时会创建管理员 `admin`。可预先设置 8–128 个字符的 `ADMIN_PASSWORD`，留空时会生成随机密码并写入 `.env`。已有 `admin` 账号时，若缺少此配置，启动会提示填写该账号当前的登录密码。修改配置只影响首次建号，已有账号的密码可在应用中修改。只有系统管理员可在「设置 → 账号管理」创建账号。
 
 管理员点击「获取汇率」时，后端通过 HTTPS 向 Frankfurter 查询所选币种对和日期。请求只包含两个币种代码和日期。表单使用服务返回的实际报价日期，管理员核对后手动保存。手动填写汇率可离线完成。 [Frankfurter API](https://frankfurter.dev/)
 
 ## SQLite 加密与格式转换
 
-在仓库根目录的 `.env` 或进程环境中设置 `SQLITE_ENCRYPTION`。省略此项或设置为 `true` 时，应用、Alembic、Demo 和全量备份使用 SQLCipher 4，并要求设置 `SQLITE_PASSWORD`。请使用唯一的随机密码并单独保管。设置为 `false` 时，应用及全量备份使用原生 SQLite，运行时不需要密码。
+在仓库根目录的 `.env` 或进程环境中设置 `SQLITE_ENCRYPTION`。省略此项或设置为 `true` 时，应用、Alembic、Demo 和全量备份使用 SQLCipher 4。首次创建加密库时，如果 `SQLITE_PASSWORD` 留空，程序会生成随机口令并写入 `.env`。打开已有加密库时，缺少密码会提示填写原口令。启动日志只显示自动生成的配置项和文件位置。设置为 `false` 时，应用及全量备份使用原生 SQLite，无需数据库口令。
 
 切换已有数据库的模式前，先停止服务，将 `DATABASE_URL` 保持指向源文件，并设置 `SQLITE_PASSWORD`。加密时该密码用于新库，解密时该密码用于打开源库。用项目虚拟环境的 Python，从仓库根目录运行命令。PowerShell 先执行 `$env:PYTHONPATH = 'backend'`，Bash 先执行 `export PYTHONPATH=backend`。
 
@@ -27,7 +27,7 @@
 
 ## 服务器部署
 
-Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。服务器模式首次启动空数据库前，需设置 `ADMIN_PASSWORD`，加密模式还需设置 `SQLITE_PASSWORD`。Compose 从宿主机环境或 `.env` 读取 SQLite 配置，`DATABASE_URL` 使用容器内路径。转换已有卷时，停止服务，再用 `docker compose run --rm wallet python -m app.maintenance encrypt /app/data/wallet-encrypted.db` 或对应的 `decrypt` 命令。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
+Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。Compose 从宿主机环境或 `.env` 读取预设配置，`DATABASE_URL` 使用容器内路径。自动生成的口令写入数据卷中的 `/app/data/.env`，容器重建后仍可读取。转换已有卷时，停止服务，再用 `docker compose run --rm wallet python -m app.maintenance encrypt /app/data/wallet-encrypted.db` 或对应的 `decrypt` 命令。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
 
 ## Excel 与 CSV 导入导出
 

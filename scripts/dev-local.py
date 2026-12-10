@@ -73,6 +73,7 @@ def main() -> int:
     environment = os.environ.copy()
     environment.pop("DATABASE_URL", None)
     environment.pop("SQLITE_PASSWORD", None)
+    environment.pop("ADMIN_PASSWORD", None)
     environment["WEALTH_API_ORIGIN"] = (
         environment.get("WEALTH_API_ORIGIN") or f"http://{proxy_host}:{port}"
     )
