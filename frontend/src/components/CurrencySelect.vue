@@ -15,8 +15,9 @@ onMounted(wallet.loadCurrencies)
 <template>
   <ElSelectV2 v-model="currency" class="currency-select" :class="{ 'currency-select-compact': compact }"
     :aria-label="label" :placeholder="placeholder" :options="wallet.currencyOptions" :loading="wallet.loadingCurrencies"
-    :disabled="disabled" :clearable="clearable" value-on-clear="" :fit-input-width="280" filterable>
+    :disabled="disabled" :clearable="clearable" value-on-clear="" :fit-input-width="compact ? 280 : true" filterable>
     <template v-if="compact" #label="{ value }">{{ value }}</template>
+    <template #default="{ item }"><span :title="item.label">{{ item.label }}</span></template>
     <template v-if="wallet.currencyLoadFailed" #empty>
       <span role="alert">{{ t('common.currencyListUnavailable') }}</span>
       <button class="text-button currency-retry" type="button" @mousedown.prevent @click.stop="wallet.loadCurrencies()">{{ t('common.retry') }}</button>

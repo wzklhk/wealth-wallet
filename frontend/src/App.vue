@@ -35,7 +35,7 @@ onMounted(load)
 </script>
 
 <template>
-  <el-config-provider :locale="elementLocales[wallet.language]">
+  <el-config-provider :locale="elementLocales[wallet.language]" size="large">
     <div v-if="busy || error && !wallet.user" class="loading-screen">
       <span v-if="busy" class="spinner"></span>
       <template v-else><p>{{ error }}</p><button class="button primary" @click="load">{{ t('common.retry') }}</button></template>

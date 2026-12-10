@@ -10,7 +10,7 @@ from .api.auth import create_user
 from .config import DATABASE_URL
 from .db import build_engine
 from .models import User
-from .schemas import AccountData, LedgerData, NewUser, RateData, SnapshotData
+from .schemas import PASSWORD_MIN_LENGTH, AccountData, LedgerData, NewUser, RateData, SnapshotData
 from .services.entries import add_account, add_ledger, save_rate, save_snapshot
 from .services.reporting import months
 
@@ -54,7 +54,8 @@ def main():
     args = parser.parse_args()
     with Session(build_engine(DATABASE_URL)) as db:
         try:
-            seed(db, getpass.getpass("Create a password for the demo user (10+ characters): "), args.language)
+            seed(db, getpass.getpass(f"Create a password for the demo user ({PASSWORD_MIN_LENGTH}+ characters): "),
+                 args.language)
         except ValueError as error:
             parser.exit(1, f"{error}\n")
     print("Demo user: demo")

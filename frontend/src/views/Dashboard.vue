@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUpRight, CalendarDays, ChevronDown, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
+import { ArrowUpRight, CalendarDays, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
 import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
 import CurrencySelect from '../components/CurrencySelect.vue'
@@ -150,9 +150,6 @@ const pieOption = computed(() => {
     }],
   }
 })
-function toggleLedger(id: number) {
-  openLedgerIds.value = openLedgerIds.value.includes(id) ? openLedgerIds.value.filter(item => item !== id) : [...openLedgerIds.value, id]
-}
 </script>
 
 <template>
@@ -163,37 +160,41 @@ function toggleLedger(id: number) {
       <RouterLink class="button primary" to="/snapshots"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
     </div>
     <div class="filter-bar">
-      <label class="filter-label"><CalendarDays :size="16" /><input v-model="day" type="date" :max="localDate()" :aria-label="t('dashboard.valuationDate')" /></label>
-      <label class="filter-label">{{ t('dashboard.range') }}<select v-model="period">
-        <option value="6m">{{ t('dashboard.months', { count: 6 }) }}</option><option value="12m">{{ t('dashboard.months', { count: 12 }) }}</option><option value="36m">{{ t('dashboard.months', { count: 36 }) }}</option><option value="custom">{{ t('dashboard.custom') }}</option>
-      </select></label>
-      <label v-if="period === 'custom'" class="filter-label">{{ t('dashboard.from') }}<input v-model="start" type="date" :max="day" /></label>
-      <el-select v-model="ledgerIds" multiple collapse-tags :placeholder="t('dashboard.includedLedgers')" class="filter-select" :aria-label="t('common.ledgers')">
-        <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :label="ledger.name" :value="ledger.id" />
+      <label class="filter-label filter-control"><CalendarDays :size="16" aria-hidden="true" /><input v-model="day" type="date" :max="localDate()" :aria-label="t('dashboard.valuationDate')" /></label>
+      <el-select v-model="period" class="filter-control" fit-input-width :aria-label="t('dashboard.range')">
+        <el-option v-for="count in [6, 12, 36]" :key="count" :value="count + 'm'" :label="t('dashboard.months', { count })" />
+        <el-option value="custom" :label="t('dashboard.custom')" />
       </el-select>
-      <select v-model="ledgerType" class="filter-input" :aria-label="t('common.ledgerType')">
-        <option value="">{{ t('dashboard.allLedgerTypes') }}</option>
-        <option v-for="type in [...new Set(wallet.ledgers.map(row => row.type).filter(Boolean))]" :key="type">{{ type }}</option>
-      </select>
-      <select v-model="accountType" class="filter-input" :aria-label="t('common.accountType')">
-        <option value="">{{ t('dashboard.allAccountTypes') }}</option>
-        <option v-for="type in accountTypes" :key="type">{{ type }}</option>
-      </select>
-      <label class="filter-label">{{ t('common.currency') }}<CurrencySelect v-model="currency" :label="t('common.currency')"
-        :placeholder="report?.currency || defaultCurrency" compact clearable /></label>
+      <label v-if="period === 'custom'" class="filter-label filter-control">{{ t('dashboard.from') }}<input v-model="start" type="date" :max="day" /></label>
+      <el-select v-model="ledgerIds" multiple collapse-tags fit-input-width :placeholder="t('dashboard.includedLedgers')" class="filter-control" :aria-label="t('common.ledgers')">
+        <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :label="ledger.name" :title="ledger.name" :value="ledger.id" />
+      </el-select>
+      <el-select v-model="ledgerType" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.ledgerType')">
+        <el-option value="" :label="t('dashboard.allLedgerTypes')" />
+        <el-option v-for="type in [...new Set(wallet.ledgers.map(row => row.type).filter(Boolean))]" :key="type" :label="type" :title="type" :value="type" />
+      </el-select>
+      <el-select v-model="accountType" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.accountType')">
+        <el-option value="" :label="t('dashboard.allAccountTypes')" />
+        <el-option v-for="type in accountTypes" :key="type" :label="type" :title="type" :value="type" />
+      </el-select>
+      <CurrencySelect v-model="currency" class="filter-control" :label="t('common.currency')"
+        :placeholder="t('common.currency') + ' · ' + (report?.currency || defaultCurrency)" clearable />
       <button v-if="accountId" class="button subtle compact" @click="accountId = undefined">{{ t('dashboard.clearAccountFilter') }}</button>
     </div>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <div v-if="!report && busy" class="panel empty"><span class="spinner"></span>{{ t('dashboard.loadingBalances') }}</div>
     <template v-if="report">
-      <div v-if="report.issues.length || report.missing_rates.length" class="notice warning">
-        <CircleAlert :size="18" /><details><summary>{{ t('dashboard.incompleteValues') }} · {{ report.issues.length + report.missing_rates.length }}</summary>
+      <el-collapse v-if="report.issues.length || report.missing_rates.length" class="valuation-issues">
+        <el-collapse-item name="valuation-issues">
+          <template #title>
+            <span class="valuation-issues-title"><CircleAlert :size="18" aria-hidden="true" />{{ t('dashboard.incompleteValues') }} · {{ report.issues.length + report.missing_rates.length }}</span>
+          </template>
           <ul>
             <li v-for="item in report.issues" :key="item.account_id">{{ item.account }} · {{ enumLabel(item.issue) }}<span v-if="item.issue === 'MISSING_RATE'"> · {{ item.currency }} → {{ item.target_currency }}</span> · {{ formatDate(item.date, wallet.language) }}</li>
             <li v-for="item in report.missing_rates" :key="'record' + item.record_id">{{ t('dashboard.financialRecord') }} #{{ item.record_id }} · {{ item.currency }} → {{ item.target_currency }} · {{ formatDate(item.date, wallet.language) }}</li>
           </ul>
-        </details>
-      </div>
+        </el-collapse-item>
+      </el-collapse>
       <div class="summary-grid" :aria-busy="busy">
         <article class="metric-card metric-primary"><div class="metric-top"><span>{{ t('common.netWorth') }}</span><span class="metric-icon"><Wallet :size="20" /></span></div><strong>{{ fmt(report.net_worth) }}</strong><small><ArrowUpRight :size="15" />{{ fmt(report.net_worth_change) }} · {{ t('dashboard.changeSince', { date: formatDate(report.change_from, wallet.language) }) }}</small></article>
         <article class="metric-card"><div class="metric-top"><span>{{ t('dashboard.totalAssets') }}</span><span class="metric-icon green"><Landmark :size="20" /></span></div><strong>{{ fmt(report.assets) }}</strong><small>{{ t('dashboard.investableAssets') }} · {{ fmt(report.investable_assets) }}</small></article>
@@ -201,14 +202,24 @@ function toggleLedger(id: number) {
       </div>
       <div class="chart-grid">
         <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p><p v-if="hasTrend && hasIncompleteHistory && !wallet.hidden">{{ t('dashboard.incompleteTrend') }}</p></div>
-          <select v-model="trend" class="filter-input" :aria-label="t('dashboard.chartView')"><option value="balance">{{ t('dashboard.balances') }}</option><option value="ledgers">{{ t('dashboard.byLedger') }}</option><option value="cash">{{ t('dashboard.cashFlow') }}</option></select></div>
+          <el-select v-model="trend" class="chart-select" fit-input-width :aria-label="t('dashboard.chartView')">
+            <el-option value="balance" :label="t('dashboard.balances')" />
+            <el-option value="ledgers" :label="t('dashboard.byLedger')" />
+            <el-option value="cash" :label="t('dashboard.cashFlow')" />
+          </el-select></div>
           <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :label="t('dashboard.monthlyWealthHistory')" />
           <div v-else class="chart-empty"><component :is="wallet.hidden ? EyeOff : LineChart" :size="30" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noHistoryForThisViewYet') }}</p></div>
         </article>
         <article class="panel allocation-panel"><div class="panel-heading"><div><h2>{{ t('dashboard.assetAllocation') }}</h2><p>{{ allocations.some(item => item.amount === null) ? t('dashboard.allocationIncomplete') : t('dashboard.allocationDescription') }}</p></div>
-          <select v-model="dimension" class="filter-input" :aria-label="t('dashboard.allocationDimension')">
-            <option value="account_type">{{ t('common.accountType') }}</option><option value="ledger">{{ t('common.ledger') }}</option><option value="ledger_type">{{ t('common.ledgerType') }}</option><option value="account">{{ t('common.account') }}</option><option value="currency">{{ t('common.currency') }}</option><option value="institution">{{ t('dashboard.institution') }}</option><option value="investable">{{ t('dashboard.investable') }}</option>
-          </select></div>
+          <el-select v-model="dimension" class="chart-select" fit-input-width :aria-label="t('dashboard.allocationDimension')">
+            <el-option value="account_type" :label="t('common.accountType')" />
+            <el-option value="ledger" :label="t('common.ledger')" />
+            <el-option value="ledger_type" :label="t('common.ledgerType')" />
+            <el-option value="account" :label="t('common.account')" />
+            <el-option value="currency" :label="t('common.currency')" />
+            <el-option value="institution" :label="t('dashboard.institution')" />
+            <el-option value="investable" :label="t('dashboard.investable')" />
+          </el-select></div>
           <Chart v-if="!wallet.hidden && allocations.some(item => Number(item.amount) > 0)" class="donut" :option="pieOption" :label="t('dashboard.assetAllocation')" />
           <div v-else class="chart-empty donut-empty"><component :is="wallet.hidden ? EyeOff : Layers3" :size="28" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noValuedAssetsYet') }}</p></div>
           <ul v-if="allocations.length" class="allocation-list"><li v-for="(item, index) in allocations" :key="item.name"><i :style="{background: chartPalette.colors[index % chartPalette.colors.length]}"></i><span>{{ item.name }}</span><strong>{{ fmt(item.amount) }}</strong></li></ul>
@@ -217,17 +228,21 @@ function toggleLedger(id: number) {
       <article class="panel ledger-overview">
         <div class="panel-heading"><div><h2>{{ t('dashboard.ledgerBalances') }}</h2><p>{{ t('dashboard.ledgerBalancesDescription') }}</p></div><RouterLink class="button secondary compact" to="/ledgers">{{ t('dashboard.manageLedgers') }}<ArrowUpRight :size="15" /></RouterLink></div>
         <div v-if="!report.ledgers.length" class="empty"><Layers3 :size="30" :stroke-width="1.5" /><span>{{ t('dashboard.noLedgers') }}</span><RouterLink class="text-button" to="/ledgers">{{ t('common.goToLedgers') }}</RouterLink></div>
-        <div v-for="ledger in report.ledgers" :key="ledger.id" class="ledger-group">
-          <button class="ledger-row" :aria-expanded="openLedgerIds.includes(ledger.id)" @click="toggleLedger(ledger.id)">
-            <span class="ledger-icon" :style="{color: ledger.color}"><Layers3 :size="19" /></span><span class="ledger-row-name"><strong>{{ ledger.name }}</strong><small>{{ t('common.accountCount', ledger.accounts.length) }}</small></span>
-            <span class="ledger-row-amount"><strong>{{ fmt(ledger.net_worth) }}</strong><small>{{ t('common.netWorth') }}</small></span><ChevronDown :size="17" :class="{ rotated: openLedgerIds.includes(ledger.id) }" />
-          </button>
-          <div v-if="openLedgerIds.includes(ledger.id)" class="table-wrap nested-table">
-            <table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('dashboard.originalBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('dashboard.snapshot') }}</th><th>{{ t('dashboard.rateSource') }}</th></tr></thead>
-              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink></td><td>{{ fmt(item.original, item.currency) }}<small v-if="item.currency">{{ item.currency }}</small></td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
-            </table>
-          </div>
-        </div>
+        <el-collapse v-else v-model="openLedgerIds" class="ledger-collapse">
+          <el-collapse-item v-for="ledger in report.ledgers" :key="ledger.id" :name="ledger.id">
+            <template #title>
+              <span class="ledger-row">
+                <span class="ledger-icon" :style="{color: ledger.color}"><Layers3 :size="19" /></span><span class="ledger-row-name"><strong>{{ ledger.name }}</strong><small>{{ t('common.accountCount', ledger.accounts.length) }}</small></span>
+                <span class="ledger-row-amount"><strong>{{ fmt(ledger.net_worth) }}</strong><small>{{ t('common.netWorth') }}</small></span>
+              </span>
+            </template>
+            <div class="table-wrap">
+              <table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('dashboard.originalBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('dashboard.snapshot') }}</th><th>{{ t('dashboard.rateSource') }}</th></tr></thead>
+                <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink></td><td>{{ fmt(item.original, item.currency) }}<small v-if="item.currency">{{ item.currency }}</small></td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
+              </table>
+            </div>
+          </el-collapse-item>
+        </el-collapse>
       </article>
       <article class="panel">
         <div class="panel-heading"><div><h2>{{ t('dashboard.monthlyFinancialActivity') }}</h2><p>{{ formatDate(report.date, wallet.language, true) }} · {{ report.currency }}</p></div><RouterLink class="text-button" to="/finance">{{ t('dashboard.viewRecords') }}</RouterLink></div>

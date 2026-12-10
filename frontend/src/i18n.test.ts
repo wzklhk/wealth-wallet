@@ -80,8 +80,7 @@ describe('language preferences', () => {
     id: 1, username: 'owner', display_name: 'Owner', language: 'zh-CN',
     base_currency: 'CNY', is_admin: true, is_active: true,
   }
-  const authStatus = { initialized: false, registration_enabled: false, setup_token_required: false,
-    default_language: 'en', default_currency: 'CNY' }
+  const authStatus = { default_language: 'en' }
 
   beforeEach(() => {
     storage.clear()
@@ -91,7 +90,10 @@ describe('language preferences', () => {
   })
 
   it('uses the server default on first visit and honors a saved guest preference', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ data: authStatus })
+    vi.spyOn(api, 'get').mockImplementation(async url => {
+      if (url === '/auth/status') return { data: authStatus }
+      throw { response: { status: 401 } }
+    })
     const wallet = useWallet()
     await wallet.bootstrap()
     expect(wallet.language).toBe('en')

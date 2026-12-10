@@ -4,6 +4,8 @@
 
 使用 `dev` 启动开发环境时，从 `http://127.0.0.1:5173` 访问。Vite 将 `/api` 转发至 FastAPI，代理地址默认跟随后端的 `APP_HOST` 和 `APP_PORT`，也可以通过 `WEALTH_API_ORIGIN` 指定。
 
+空数据库首次启动时会创建管理员 `admin`，可以预先通过 `.env` 中的 `ADMIN_PASSWORD` 设置 8–128 个字符的初始密码。本地模式留空时，程序会生成随机密码并在首次启动的终端输出 `Initial password for admin`。已有用户的数据库继续使用原账号和密码。只有系统管理员可在「设置 → 账号管理」创建账号。
+
 管理员点击「获取汇率」时，后端通过 HTTPS 向 Frankfurter 查询所选币种对和日期。请求只包含两个币种代码和日期。表单使用服务返回的实际报价日期，管理员核对后手动保存。手动填写汇率可离线完成。 [Frankfurter API](https://frankfurter.dev/)
 
 ## 转换旧版加密数据库
@@ -18,7 +20,7 @@
 
 ## 服务器部署
 
-Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。启动前配置至少 32 个字符的随机 `SETUP_TOKEN`，并在受控网络完成初始化。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。具有服务器文件访问权限的管理员可以读取未加密 SQLite 文件。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
+Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。服务器模式首次启动空数据库前，需设置 `ADMIN_PASSWORD`。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。具有服务器文件访问权限的管理员可以读取未加密 SQLite 文件。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
 
 ## Excel 与 CSV 导入导出
 

@@ -21,7 +21,6 @@ const chineseDetails: Record<string, string> = {
   'Choose a ledger for the snapshot table': '请选择要导入余额快照的账本',
   'Choose an .xlsx workbook or a .csv file': '请选择 .xlsx 工作簿或 .csv 文件',
   'Choose two different currencies': '请选择两种不同的币种',
-  'Configure a random SETUP_TOKEN of at least 32 characters': '请配置至少 32 个字符的随机 SETUP_TOKEN',
   'Confirm a correction to the current quote. Historical reports may change.': '请确认修正当前汇率。历史报表可能会变化。',
   'Confirm changes to existing snapshots. Historical reports will recalculate.': '请确认修改已有快照。历史报表将重新计算。',
   'Could not create a valid SQLite backup': '无法创建有效的 SQLite 备份',
@@ -39,7 +38,6 @@ const chineseDetails: Record<string, string> = {
   'Financial record not found': '找不到该财务记录',
   'Insufficient ledger permissions': '账本权限不足',
   'Invalid legacy balance type': '旧版工作簿的资产负债属性无效',
-  'Invalid setup token': '初始化令牌无效',
   'Invalid username or password': '用户名或密码不正确',
   'Invalid workbook or CSV': '工作簿或 CSV 无效',
   'Ledger not found': '找不到该账本',
@@ -57,7 +55,6 @@ const chineseDetails: Record<string, string> = {
   'Preview requires one date and unique accounts': '预览要求快照日期相同，且账户不能重复',
   'Record account must belong to the ledger': '关联账户必须属于该账本',
   'Record date falls on or after the archive date': '记录日期不能等于或晚于归档日期',
-  'Registration is unavailable': '暂未开放注册',
   'Sign in to continue': '请登录后继续',
   "Snapshot date is outside the account's lifetime": '快照日期超出账户的有效时间范围',
   'Snapshot date cannot be in the future': '快照日期不能晚于今天',
@@ -72,7 +69,6 @@ const chineseDetails: Record<string, string> = {
   'Upload exceeds 5 MB': '上传文件超过 5 MB',
   'User not found': '找不到该用户',
   'Username already exists': '用户名已存在',
-  'Wealth Wallet is already initialized': '财富钱包已完成初始化',
   'Workbook has no recognized import sheets': '工作簿没有可识别的导入工作表',
 }
 

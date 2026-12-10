@@ -77,7 +77,13 @@ async function archive(row: Account) {
 
 <template>
   <div class="page-heading"><div><h1>{{ t('common.accounts') }}</h1><p>{{ t('accounts.description') }}</p></div><button class="button primary" :disabled="!available.length" @click="edit()"><Plus :size="18" />{{ t('accounts.newAccount') }}</button></div>
-  <div class="filter-bar"><select v-model="filter" class="filter-input" :aria-label="t('common.ledger')"><option value="">{{ t('common.allLedgers') }}</option><option v-for="row in wallet.ledgers" :key="row.id" :value="row.id">{{ row.name }}</option></select><label class="check-label"><input v-model="archived" type="checkbox" />{{ t('accounts.showArchivedAccounts') }}</label></div>
+  <div class="filter-bar">
+    <el-select v-model="filter" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.ledger')">
+      <el-option value="" :label="t('common.allLedgers')" />
+      <el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" />
+    </el-select>
+    <label class="check-label"><input v-model="archived" type="checkbox" />{{ t('accounts.showArchivedAccounts') }}</label>
+  </div>
   <p v-if="error" class="notice error" role="alert">{{ error }}</p>
   <div v-if="!groups.length" class="panel empty"><Landmark :size="34" /><p>{{ loading ? t('accounts.loadingAccounts') : t('accounts.noAccountsInThisView') }}</p><RouterLink v-if="!available.length" class="text-button" to="/ledgers">{{ t('common.goToLedgers') }}</RouterLink></div>
   <article v-for="group in groups" :key="group.id" class="panel">
@@ -88,11 +94,18 @@ async function archive(row: Account) {
   <div v-if="offset || rows.length === limit" class="pagination"><button class="button secondary compact" :disabled="!offset" @click="offset -= limit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="rows.length < limit" @click="offset += limit">{{ t('common.next') }}</button></div>
   <el-dialog v-model="open" :title="editing ? t('accounts.editAccount') : t('accounts.newAccount')" width="min(580px, 94vw)">
     <form class="data-form" @submit.prevent="save">
-      <div class="form-grid"><label>{{ t('common.ledger') }}<select v-model="target" :disabled="!!editing" required><option v-for="row in wallet.ledgers.filter(item => item.id === target || available.includes(item))" :key="row.id" :value="row.id">{{ row.name }}</option></select></label><label>{{ t('common.name') }}<input v-model.trim="fields.name" required maxlength="120" /></label></div>
+      <div class="form-grid">
+        <label>{{ t('common.ledger') }}
+          <el-select v-model="target" fit-input-width :disabled="!!editing" :aria-label="t('common.ledger')" aria-required="true">
+            <el-option v-for="row in wallet.ledgers.filter(item => item.id === target || available.includes(item))" :key="row.id" :label="row.name" :value="row.id" />
+          </el-select>
+        </label>
+        <label>{{ t('common.name') }}<input v-model.trim="fields.name" required maxlength="120" /></label>
+      </div>
       <div class="form-grid"><label>{{ t('common.accountType') }}<input v-model.trim="fields.type" maxlength="120" /></label><label>{{ t('accounts.financialInstitution') }}<input v-model.trim="fields.institution" maxlength="120" /></label></div>
       <div class="form-grid"><label>{{ t('accounts.openedOn') }}<input v-model="fields.opened_on" type="date" /></label><label>{{ t('common.sortOrder') }}<input v-model.number="fields.sort_order" type="number" min="-32768" max="32767" required /></label></div>
       <label class="check-label"><input v-model="fields.is_investable" type="checkbox" />{{ t('accounts.investableAsset') }}</label>
-      <label>{{ t('common.notes') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label><p v-if="formError" class="notice error" role="alert">{{ formError }}</p><button class="button primary form-submit" :disabled="busy">{{ t('accounts.saveAccount') }}</button>
+      <label>{{ t('common.notes') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label><p v-if="formError" class="notice error" role="alert">{{ formError }}</p><button class="button primary form-submit" :disabled="busy || !target">{{ t('accounts.saveAccount') }}</button>
     </form>
   </el-dialog>
 </template>

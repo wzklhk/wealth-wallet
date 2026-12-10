@@ -3,11 +3,12 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { WalletCards, LayoutDashboard, Layers3, Landmark, CalendarClock, ArrowDownUp,
-  ChartNoAxesCombined, Settings, Eye, EyeOff, Moon, Sun, LogOut, Menu, X, ChevronRight, Languages } from 'lucide-vue-next'
+  ChartNoAxesCombined, Settings, Eye, EyeOff, Moon, Sun, LogOut, Menu, X, ChevronRight } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
-import { languageNames } from '../i18n'
+import LanguageSelect from './LanguageSelect.vue'
 import { useWallet } from '../store'
+import type { Language } from '../types'
 
 const { t } = useI18n()
 const wallet = useWallet()
@@ -24,11 +25,9 @@ const items = computed(() => [
   ['/settings', Settings, t('common.settings')],
 ] as const)
 const activeTitle = computed(() => items.value.find(item => item[0] === route.path)?.[2])
-const nextLanguage = computed(() => wallet.language === 'en' ? 'zh-CN' : 'en')
-const languageAction = computed(() => t('navigation.switchLanguage', { language: languageNames[nextLanguage.value] }))
 watch(() => route.path, () => { open.value = false })
-async function switchLanguage() {
-  try { await wallet.saveProfile({ language: nextLanguage.value }) }
+async function switchLanguage(language: Language) {
+  try { await wallet.saveProfile({ language }) }
   catch (err) { ElMessage.error(errorMessage(err)) }
 }
 async function logout() {
@@ -62,10 +61,8 @@ async function logout() {
           <span class="breadcrumb-root">{{ t('navigation.workspace') }}</span><ChevronRight class="breadcrumb-root" :size="14" /><strong>{{ activeTitle }}</strong>
         </div>
         <div class="top-actions">
-          <button type="button" class="button subtle compact" :title="languageAction" :aria-label="languageAction"
-            :disabled="wallet.savingProfile" @click="switchLanguage">
-            <Languages :size="17" aria-hidden="true" /><span :lang="nextLanguage">{{ nextLanguage === 'en' ? 'EN' : '中文' }}</span>
-          </button>
+          <LanguageSelect :model-value="wallet.language" class="topbar-language"
+            :disabled="wallet.savingProfile" @update:model-value="switchLanguage" />
           <button class="icon-button" :title="t('navigation.amountPrivacy')" :aria-label="t('navigation.amountPrivacy')" :aria-pressed="wallet.hidden" @click="wallet.hidden = !wallet.hidden"><component :is="wallet.hidden ? EyeOff : Eye" :size="19" /></button>
           <button class="icon-button" :title="t('navigation.switchAppearance')" :aria-label="t('navigation.switchAppearance')" :aria-pressed="wallet.dark" @click="wallet.dark = !wallet.dark"><component :is="wallet.dark ? Sun : Moon" :size="18" /></button>
           <RouterLink to="/settings" class="top-avatar avatar" :aria-label="t('navigation.profileSettings')">{{ wallet.user?.display_name.slice(0, 1) }}</RouterLink>

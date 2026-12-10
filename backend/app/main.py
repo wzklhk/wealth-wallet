@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -13,8 +14,14 @@ from .db import build_engine
 from .security import DB
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    auth.initialize_admin(app.state.engine)
+    yield
+
+
 def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -> FastAPI:
-    api = FastAPI(title=APP_NAME, version="0.1.0")
+    api = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan)
     api.state.engine = build_engine(database_url)
     prefix = "/api"
     for router in (auth.router, catalog.router, entries.router, reports.router, data.router):

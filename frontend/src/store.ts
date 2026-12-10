@@ -9,10 +9,6 @@ type CurrencyNames = Record<string, Record<Language, string>>
 
 export const useWallet = defineStore('wallet', () => {
   const user = ref<User | null>(null)
-  const initialized = ref(true)
-  const canRegister = ref(false)
-  const setupTokenRequired = ref(false)
-  const defaultCurrency = ref('CNY')
   const ledgers = ref<Ledger[]>([])
   // The previous theme stored light by default, so only a choice of the new light palette overrides black and gold.
   const dark = ref(localStorage.getItem('wealth-theme') !== 'light-gold')
@@ -44,14 +40,8 @@ export const useWallet = defineStore('wallet', () => {
   }, { immediate: true, flush: 'sync' })
 
   async function bootstrap() {
-    const result = await api.get<{ initialized: boolean; registration_enabled: boolean; setup_token_required: boolean;
-      default_language: Language; default_currency: string }>('/auth/status')
-    initialized.value = result.data.initialized
-    canRegister.value = result.data.registration_enabled
-    setupTokenRequired.value = result.data.setup_token_required
-    defaultCurrency.value = result.data.default_currency
+    const result = await api.get<{ default_language: Language }>('/auth/status')
     if (!savedLanguage) guestLanguage.value = supportedLanguage(result.data.default_language) ?? defaultLanguage
-    if (!initialized.value) return
     try { user.value = (await api.get<User>('/users/me')).data }
     catch (error) {
       if ((error as {response?: {status?: number}}).response?.status !== 401) throw error
@@ -98,7 +88,7 @@ export const useWallet = defineStore('wallet', () => {
     user.value = null
     ledgers.value = []
   }
-  return { user, initialized, canRegister, setupTokenRequired, defaultCurrency, ledgers, dark, hidden, language,
+  return { user, ledgers, dark, hidden, language,
     guestLanguage, savingProfile, currencyNames, currencyOptions, loadingCurrencies, currencyLoadFailed,
     bootstrap, refreshLedgers, loadCurrencies, saveProfile, logout }
 })

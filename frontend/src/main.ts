@@ -1,6 +1,9 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { ElConfigProvider, ElDialog, ElOption, ElSelect } from 'element-plus'
+import { ElCollapse, ElCollapseItem, ElConfigProvider, ElDialog, ElOption, ElSelect } from 'element-plus'
+import 'element-plus/es/components/collapse/style/css'
+import 'element-plus/es/components/collapse-item/style/css'
+import 'element-plus/es/components/collapse-transition/style/css'
 import 'element-plus/es/components/dialog/style/css'
 import 'element-plus/es/components/select/style/css'
 import 'element-plus/es/components/message/style/css'
@@ -12,6 +15,8 @@ import { router } from './router'
 import './style.css'
 
 createApp(App).use(createPinia()).use(router).use(i18n)
+  .component('ElCollapse', ElCollapse)
+  .component('ElCollapseItem', ElCollapseItem)
   .component('ElConfigProvider', ElConfigProvider)
   .component('ElDialog', ElDialog)
   .component('ElOption', ElOption)

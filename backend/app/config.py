@@ -19,4 +19,3 @@ SERVER_MODE = os.getenv("APP_ENV", "local") == "server"
 APP_NAME = os.getenv("APP_NAME", "Wealth Wallet")
 DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "CNY").upper()
 DEFAULT_LANGUAGE = os.getenv("DEFAULT_LANGUAGE", "zh-CN")
-REGISTRATION_ENABLED = os.getenv("REGISTRATION_ENABLED", "false").lower() == "true"

@@ -2,6 +2,8 @@
 import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { Archive, ArrowUpRight, Layers3, Pencil, Plus, Settings2, Users } from 'lucide-vue-next'
+import { ElAutocomplete } from 'element-plus'
+import 'element-plus/es/components/autocomplete/style/css'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
@@ -25,6 +27,10 @@ const prefs = reactive({include_in_total:true, is_hidden:false, sort_order:0})
 const members = ref<Array<{username:string; display_name:string; role:Role; is_active:boolean}>>([])
 const member = reactive({username:'', role:'VIEWER'})
 const fmt = (value: string | null | undefined, code: string) => money(value, code, wallet.language, wallet.hidden)
+function suggestLedgerTypes(query: string) {
+  const types = new Set(wallet.ledgers.map(ledger => ledger.type).filter(Boolean))
+  return [...types].filter(type => type.toLowerCase().includes(query.toLowerCase())).map(value => ({ value }))
+}
 let epoch = 0
 watch(cards, async rows => {
   const id = ++epoch
@@ -103,7 +109,13 @@ async function archive(row: Ledger) {
   <el-dialog v-model="open" :title="mode === 'prefs' ? t('ledgers.ledgerPreferences') : mode === 'members' ? t('ledgers.ledgerMembers') : selected ? t('ledgers.editLedger') : t('ledgers.newLedger')" width="min(540px, 94vw)">
     <form v-if="mode === 'form'" class="data-form" @submit.prevent="save">
       <label>{{ t('common.name') }}<input v-model.trim="fields.name" required maxlength="120" /></label>
-      <div class="form-grid"><label>{{ t('common.ledgerType') }}<input v-model.trim="fields.type" maxlength="120" list="ledger-types" /><datalist id="ledger-types"><option v-for="item in [...new Set(wallet.ledgers.map(row => row.type))].filter(Boolean)" :key="item" :value="item" /></datalist></label><label>{{ t('ledgers.baseCurrency') }}<CurrencySelect v-model="fields.base_currency" :label="t('ledgers.baseCurrency')" /></label></div>
+      <div class="form-grid">
+        <label>{{ t('common.ledgerType') }}
+          <ElAutocomplete v-model.trim="fields.type" :fetch-suggestions="suggestLedgerTypes" fit-input-width
+            :aria-label="t('common.ledgerType')" maxlength="120" />
+        </label>
+        <label>{{ t('ledgers.baseCurrency') }}<CurrencySelect v-model="fields.base_currency" :label="t('ledgers.baseCurrency')" /></label>
+      </div>
       <div class="form-grid"><label>{{ t('ledgers.iconLabel') }}<input v-model.trim="fields.icon" maxlength="120" /></label><label>{{ t('ledgers.color') }}<input v-model="fields.color" type="color" /></label></div>
       <label>{{ t('common.description') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label>
       <button class="button primary form-submit" :disabled="busy">{{ t('ledgers.saveLedger') }}</button>
@@ -114,7 +126,17 @@ async function archive(row: Ledger) {
     </form>
     <template v-else>
       <ul class="member-list"><li v-for="item in members" :key="item.username"><div><strong>{{ item.display_name }}</strong><small>{{ item.username }} · {{ item.is_active ? enumLabel(item.role) : t('common.disabled') }}</small></div><button v-if="selected?.role === 'OWNER'" class="text-button danger" @click="removeMember(item.username)">{{ t('common.remove') }}</button></li></ul>
-      <form v-if="selected?.role === 'OWNER'" class="data-form" @submit.prevent="saveMember"><div class="form-grid"><label>{{ t('ledgers.existingUsername') }}<input v-model.trim="member.username" required /></label><label>{{ t('ledgers.role') }}<select v-model="member.role"><option v-for="role in ['OWNER','EDITOR','VIEWER']" :key="role" :value="role">{{ enumLabel(role) }}</option></select></label></div><button class="button primary form-submit" :disabled="busy">{{ t('ledgers.setMemberRole') }}</button></form>
+      <form v-if="selected?.role === 'OWNER'" class="data-form" @submit.prevent="saveMember">
+        <div class="form-grid">
+          <label>{{ t('ledgers.existingUsername') }}<input v-model.trim="member.username" required /></label>
+          <label>{{ t('ledgers.role') }}
+            <el-select v-model="member.role" fit-input-width :aria-label="t('ledgers.role')">
+              <el-option v-for="role in ['OWNER','EDITOR','VIEWER']" :key="role" :label="enumLabel(role)" :value="role" />
+            </el-select>
+          </label>
+        </div>
+        <button class="button primary form-submit" :disabled="busy">{{ t('ledgers.setMemberRole') }}</button>
+      </form>
     </template>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
   </el-dialog>

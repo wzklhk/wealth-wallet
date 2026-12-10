@@ -1,5 +1,4 @@
 import hashlib
-import os
 import secrets
 from datetime import timedelta
 from typing import Annotated
@@ -79,14 +78,6 @@ def consume_login_attempt(db: Session, request: Request, username: str) -> None:
             row.attempts += 1
         else:
             db.add(LoginLimit(key=key, attempts=1, reset_at=instant + timedelta(minutes=5)))
-
-
-def check_setup_token(value: str) -> None:
-    expected = os.getenv("SETUP_TOKEN", "")
-    if SERVER_MODE and len(expected) < 32:
-        raise HTTPException(503, "Configure a random SETUP_TOKEN of at least 32 characters")
-    if expected and not secrets.compare_digest(expected.encode(), value.encode()):
-        raise HTTPException(403, "Invalid setup token")
 
 
 def ledger_access(db: Session, user: User, ledger_id: int, *, roles=()) -> tuple[Ledger, Membership]:

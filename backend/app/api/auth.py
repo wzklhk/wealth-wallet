@@ -1,13 +1,19 @@
 import os
+import secrets
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import delete, func, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from ..config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE, REGISTRATION_ENABLED, SERVER_MODE
+from ..config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE, SERVER_MODE
 from ..models import LoginSession, Membership, User
-from ..schemas import Credentials, LanguagePreference, NewUser, PasswordChange, Profile, Setup
+from ..schemas import (
+    PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, Credentials, LanguagePreference, NewUser, PasswordChange, Profile,
+)
 from ..security import (
-    Admin, COOKIE, DB, DUMMY_HASH, Viewer, check_setup_token, consume_login_attempt,
+    Admin, COOKIE, DB, DUMMY_HASH, Viewer, consume_login_attempt,
     digest, other_active_owners, passwords, start_session, verify,
 )
 
@@ -22,30 +28,43 @@ def public_user(user: User) -> dict:
 def create_user(db: DB, item: NewUser, *, admin: bool = False) -> User:
     if db.scalar(select(User.id).where(User.username == item.username)):
         raise HTTPException(409, "Username already exists")
-    fields = item.model_dump(exclude={"password", "setup_token"})
+    fields = item.model_dump(exclude={"password"})
     row = User(**fields, password_hash=passwords.hash(item.password), is_admin=admin)
     db.add(row)
     db.flush()
     return row
 
 
+def initialize_admin(engine: Engine) -> None:
+    with Session(engine) as db:
+        if engine.dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        if db.scalar(select(User.id).limit(1)):
+            return
+
+        configured = os.getenv("ADMIN_PASSWORD", "")
+        if (configured or SERVER_MODE) and not PASSWORD_MIN_LENGTH <= len(configured) <= PASSWORD_MAX_LENGTH:
+            raise RuntimeError(
+                f"Set ADMIN_PASSWORD to {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} characters before first startup"
+            )
+        password = configured or secrets.token_urlsafe(24)
+        try:
+            create_user(db, NewUser(username="admin", display_name="Admin", password=password), admin=True)
+            db.commit()
+        except (IntegrityError, HTTPException):
+            db.rollback()
+            if db.scalar(select(User.id).where(User.username == "admin")):
+                return
+            raise
+
+    if not configured:
+        print(f"Initial password for admin: {password}", flush=True)
+
+
 @router.get("/auth/status")
 def status(db: DB):
     return {"initialized": bool(db.scalar(select(User.id).limit(1))),
-            "default_currency": DEFAULT_CURRENCY, "default_language": DEFAULT_LANGUAGE,
-            "registration_enabled": REGISTRATION_ENABLED,
-            "setup_token_required": SERVER_MODE or bool(os.getenv("SETUP_TOKEN"))}
-
-
-@router.post("/auth/setup", status_code=201)
-def setup(item: Setup, db: DB, request: Request, response: Response):
-    if db.scalar(select(User.id).limit(1)):
-        raise HTTPException(409, "Wealth Wallet is already initialized")
-    check_setup_token(item.setup_token)
-    row = create_user(db, item, admin=True)
-    start_session(db, request, response, row)
-    db.commit()
-    return public_user(row)
+            "default_currency": DEFAULT_CURRENCY, "default_language": DEFAULT_LANGUAGE}
 
 
 @router.post("/auth/login")
@@ -57,17 +76,6 @@ def login(item: Credentials, db: DB, request: Request, response: Response):
         raise HTTPException(401, "Invalid username or password")
     if passwords.check_needs_rehash(row.password_hash):
         row.password_hash = passwords.hash(item.password)
-    start_session(db, request, response, row)
-    db.commit()
-    return public_user(row)
-
-
-@router.post("/auth/register", status_code=201)
-def register(item: NewUser, db: DB, request: Request, response: Response):
-    if not REGISTRATION_ENABLED or not db.scalar(select(User.id).limit(1)):
-        raise HTTPException(404, "Registration is unavailable")
-    consume_login_attempt(db, request, item.username)
-    row = create_user(db, item)
     start_session(db, request, response, row)
     db.commit()
     return public_user(row)

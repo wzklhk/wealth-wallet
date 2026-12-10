@@ -132,7 +132,7 @@ function edit(row: Snapshot) {
   <div class="tabs"><button :class="{active:tab === 'update'}" @click="tab = 'update'">{{ t('common.updateBalances') }}</button><button :class="{active:tab === 'history'}" @click="tab = 'history'">{{ t('snapshots.history') }}</button></div>
   <p v-if="error" class="notice error" role="alert">{{ error }}</p>
   <template v-if="tab === 'update'">
-    <div class="filter-bar"><label class="filter-label">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ t('snapshots.entryHint') }}</span></div>
+    <div class="filter-bar"><label class="filter-label filter-control">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ t('snapshots.entryHint') }}</span></div>
     <p v-if="!valid" class="notice error">{{ t('snapshots.invalidBalance') }}</p>
     <p v-if="previewError" class="notice warning">{{ previewError }}</p>
     <button v-if="draftFailed" class="button secondary" @click="load">{{ t('common.retry') }}</button>
@@ -154,7 +154,12 @@ function edit(row: Snapshot) {
     </article>
   </template>
   <template v-else>
-    <div class="filter-bar"><select v-model="filterAccount" class="filter-input" :aria-label="t('common.account')"><option value="">{{ t('snapshots.allAccounts') }}</option><option v-for="row in accounts" :key="row.id" :value="row.id">{{ row.name }}</option></select></div>
+    <div class="filter-bar">
+      <el-select v-model="filterAccount" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.account')">
+        <el-option value="" :label="t('snapshots.allAccounts')" />
+        <el-option v-for="row in accounts" :key="row.id" :label="row.name" :value="row.id" />
+      </el-select>
+    </div>
     <div v-if="!history.length" class="panel empty">{{ t('snapshots.noSnapshotsInThisView') }}</div>
     <article v-else class="panel table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.account') }}</th><th>{{ t('common.balance') }}</th><th>{{ t('common.currency') }}</th><th>{{ t('common.notes') }}</th><th>{{ t('common.actions') }}</th></tr></thead>
       <tbody><tr v-for="row in history" :key="row.id"><td>{{ formatDate(row.snapshot_date, wallet.language) }}</td><td>{{ accountMap.get(row.account_id)?.name || row.account_id }}</td><td>{{ fmt(row.balance,row.currency) }}</td><td>{{ row.currency }}</td><td>{{ row.notes || '—' }}</td><td><button v-if="accountMap.has(row.account_id) && accountMap.get(row.account_id)?.role !== 'VIEWER'" class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button></td></tr></tbody></table></article>

@@ -3,10 +3,14 @@ from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
+import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
+from sqlalchemy.orm import Session
 
+from app.api.auth import create_user
 from app.maintenance import restore
+from app.schemas import NewUser
 from app.services.workbooks import xlsx_bytes
 from conftest import HEADERS, PASSWORD
 
@@ -54,9 +58,8 @@ def quote(admin, base, target, value, day, **kwargs):
     }).json()
 
 
-def test_currency_names_are_available_during_setup(app):
+def test_currency_names_are_available_before_sign_in(app):
     with TestClient(app) as visitor:
-        assert not call(visitor, "GET", "/auth/status").json()["initialized"]
         names = call(visitor, "GET", "/currencies/names").json()
         assert names["USD"] == {"en": "US Dollar", "zh-CN": "美元"}
 
@@ -110,16 +113,15 @@ def test_reference_rate_handles_provider_failures(admin, monkeypatch):
     assert call(admin, "GET", "/exchange-rates").json() == []
 
 
-def test_auth_setup_password_session_and_csrf(app, admin):
+def test_auth_password_session_and_csrf(app, admin):
     with TestClient(app) as visitor, TestClient(app, headers=HEADERS) as another:
         assert call(visitor, "GET", "/auth/status").json()["initialized"]
         assert call(visitor, "GET", "/health").json()["status"] == "ok"
         call(visitor, "GET", "/ledgers", status=401)
         call(visitor, "GET", "/currencies", status=401)
-        call(visitor, "POST", "/auth/login", status=403, json={"username": "owner", "password": PASSWORD})
-        call(another, "POST", "/auth/setup", status=409,
-             json={"username": "other", "display_name": "Other", "password": PASSWORD})
-        session = sign_in(another, "owner")
+        call(visitor, "POST", "/auth/login", status=403, json={"username": "admin", "password": PASSWORD})
+        assert "/api/auth/setup" not in visitor.get("/openapi.json").json()["paths"]
+        session = sign_in(another, "admin")
         assert "HttpOnly" in session.headers["Set-Cookie"]
         call(admin, "PUT", "/users/me", json={"display_name": "Updated", "base_currency": "JPY", "language": "en"})
         assert call(admin, "GET", "/settings").json()["base_currency"] == "JPY"
@@ -129,6 +131,73 @@ def test_auth_setup_password_session_and_csrf(app, admin):
         call(admin, "GET", "/users/me")
         call(admin, "POST", "/auth/logout", status=204)
         call(admin, "GET", "/users/me", status=401)
+        call(admin, "POST", "/auth/login", status=401, json={"username": "admin", "password": PASSWORD})
+        sign_in(admin, "admin", "a-different-password")
+
+
+def test_first_start_creates_admin_once(app, monkeypatch, capsys):
+    monkeypatch.delenv("ADMIN_PASSWORD")
+    with TestClient(app, headers=HEADERS) as visitor:
+        initial_password = capsys.readouterr().out.strip().removeprefix("Initial password for admin: ")
+        profile = sign_in(visitor, "admin", initial_password).json()
+        assert profile["is_admin"] and profile["is_active"]
+        assert call(visitor, "GET", "/users").json() == [profile]
+        assert call(visitor, "GET", "/ledgers").json() == []
+
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    with TestClient(app, headers=HEADERS) as visitor:
+        assert capsys.readouterr().out == ""
+        assert sign_in(visitor, "admin", initial_password).json() == profile
+        assert call(visitor, "GET", "/users").json() == [profile]
+
+
+def test_only_admin_can_create_users_and_new_passwords_require_eight_characters(app, admin):
+    candidate = {"username": "member", "display_name": "Member", "password": "12345678"}
+    with TestClient(app, headers=HEADERS) as visitor:
+        assert "/api/auth/register" not in visitor.get("/openapi.json").json()["paths"]
+        assert visitor.post("/api/auth/register", json=candidate).status_code in (404, 405)
+        call(visitor, "POST", "/users", status=401, json=candidate)
+        call(admin, "POST", "/users", status=422, json={**candidate, "password": "1234567"})
+        created = call(admin, "POST", "/users", status=201, json=candidate).json()
+        assert created["is_admin"] is False
+        assert sign_in(visitor, "member", candidate["password"]).json() == created
+        call(visitor, "POST", "/users", status=403, json={**candidate, "username": "another"})
+        call(visitor, "GET", "/users", status=403)
+
+        change = {"current_password": candidate["password"], "new_password": "词!空 格?🙂"}
+        call(visitor, "PUT", "/users/me/password", status=422, json=change)
+        new_password = change["new_password"] + "#"
+        call(visitor, "PUT", "/users/me/password", status=204, json={**change, "new_password": new_password})
+        assert sign_in(visitor, "member", new_password).json() == created
+        assert call(admin, "GET", "/users/me").json()["username"] == "admin"
+
+
+def test_existing_installation_preserves_its_admin(app):
+    with Session(app.state.engine) as db:
+        create_user(db, NewUser(username="owner", display_name="Owner", password=PASSWORD), admin=True)
+        db.commit()
+
+    with TestClient(app, headers=HEADERS) as visitor:
+        owner = sign_in(visitor, "owner").json()
+        assert owner["is_admin"] is True
+        assert call(visitor, "GET", "/users").json() == [owner]
+
+
+def test_server_start_requires_configured_admin_password(app, monkeypatch, capsys):
+    monkeypatch.setattr("app.api.auth.SERVER_MODE", True)
+    monkeypatch.delenv("ADMIN_PASSWORD")
+    with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"), TestClient(app):
+        pass
+
+    monkeypatch.setenv("ADMIN_PASSWORD", "!!!!!!!")
+    with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"), TestClient(app):
+        pass
+
+    initial_password = "!!!!!!!!"
+    monkeypatch.setenv("ADMIN_PASSWORD", initial_password)
+    with TestClient(app, headers=HEADERS) as visitor:
+        assert sign_in(visitor, "admin", initial_password).json()["is_admin"]
+        assert capsys.readouterr().out == ""
 
 
 def test_language_preference_updates_only_the_signed_in_user(app, admin):
@@ -194,8 +263,8 @@ def test_roles_scope_reports_editing_and_export(app, admin):
         call(another, "POST", "/snapshots/batch", json={
             "items": [snapshot(savings, 270, today - timedelta(days=1), currency="USD")],
         })
-        call(another, "PUT", f"/ledgers/{shared}/members/owner", status=403, json={"role": "VIEWER"})
-        call(admin, "PUT", f"/ledgers/{shared}/members/owner", status=409, json={"role": "VIEWER"})
+        call(another, "PUT", f"/ledgers/{shared}/members/admin", status=403, json={"role": "VIEWER"})
+        call(admin, "PUT", f"/ledgers/{shared}/members/admin", status=409, json={"role": "VIEWER"})
         call(admin, "DELETE", f"/ledgers/{shared}/members/member", status=204)
         assert not call(another, "GET", "/exports/json").json()["Accounts"]
         call(another, "GET", f"/accounts/{savings}", status=404)
@@ -642,7 +711,7 @@ def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path):
     before = restore(installed, saved, tmp_path / "backups")
     assert before.exists()
     call(admin, "GET", "/ledgers", status=401)
-    sign_in(admin, "owner")
+    sign_in(admin, "admin")
     assert [row["id"] for row in call(admin, "GET", "/ledgers").json()] == [old]
     from sqlite3 import connect
     from contextlib import closing

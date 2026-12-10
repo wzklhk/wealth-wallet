@@ -8,6 +8,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 from .config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE
 
 CURRENCIES = frozenset(get_global("all_currencies")) - {"XXX"}
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
 
 
 def validate_currency(value: str) -> str:
@@ -22,7 +24,8 @@ Currency = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3,
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
 Description = Annotated[str, StringConstraints(max_length=2000)]
-Password = Annotated[str, StringConstraints(min_length=10, max_length=128)]
+Password = Annotated[str, StringConstraints(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)]
+ExistingPassword = Annotated[str, StringConstraints(min_length=1, max_length=PASSWORD_MAX_LENGTH)]
 Amount = Annotated[Decimal, Field(max_digits=19, decimal_places=6, allow_inf_nan=False)]
 Rate = Annotated[Decimal, Field(gt=0, max_digits=30, decimal_places=16, allow_inf_nan=False)]
 Role = Literal["OWNER", "EDITOR", "VIEWER"]
@@ -38,7 +41,7 @@ class Input(BaseModel):
 
 class Credentials(Input):
     username: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-zA-Z0-9_.-]{3,64}$")]
-    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    password: ExistingPassword
 
     @field_validator("username")
     @classmethod
@@ -60,12 +63,8 @@ class NewUser(Profile, Credentials):
     password: Password
 
 
-class Setup(NewUser):
-    setup_token: Annotated[str, StringConstraints(max_length=256)] = ""
-
-
 class PasswordChange(Input):
-    current_password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    current_password: ExistingPassword
     new_password: Password
 
 

@@ -17,7 +17,8 @@ def app(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'test.sqlite3').as_posix()}"
     monkeypatch.setattr("app.config.DATABASE_URL", url)
     monkeypatch.setattr("app.config.BACKUP_DIR", tmp_path / "backups")
-    monkeypatch.delenv("SETUP_TOKEN", raising=False)
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    monkeypatch.setattr("app.api.auth.SERVER_MODE", False)
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
     instance = create_app(url)
     yield instance
@@ -27,8 +28,8 @@ def app(tmp_path, monkeypatch):
 @pytest.fixture()
 def admin(app):
     with TestClient(app, headers=HEADERS) as client:
-        result = client.post("/api/auth/setup", json={
-            "username": "owner", "password": PASSWORD, "display_name": "Owner",
+        result = client.post("/api/auth/login", json={
+            "username": "admin", "password": PASSWORD,
         })
-        assert result.status_code == 201, result.text
+        assert result.status_code == 200, result.text
         yield client
