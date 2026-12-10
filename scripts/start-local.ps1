@@ -31,6 +31,9 @@ function Initialize-Backend {
         if ($LASTEXITCODE -ne 0) { throw 'Could not initialize Python environment.' }
     }
     & $python -m pip show wealth-wallet | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        & $python -m pip show sqlcipher3 | Out-Null
+    }
     if ($LASTEXITCODE -ne 0) {
         & $python -m pip install -e './backend'
         if ($LASTEXITCODE -ne 0) { throw 'Could not install backend dependencies.' }

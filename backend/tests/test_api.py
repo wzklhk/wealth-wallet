@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -9,6 +10,7 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy.orm import Session
 
 from app.api.auth import create_user
+from app.db import connect_sqlite
 from app.maintenance import restore
 from app.schemas import NewUser
 from app.services.workbooks import xlsx_bytes
@@ -699,10 +701,11 @@ def test_current_month_records_and_voiding(app, admin):
         assert db.exec_driver_sql("SELECT voided_at FROM financial_records").scalar() is not None
 
 
-def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path):
+@pytest.mark.parametrize("sqlite_encryption", [True, False], indirect=True)
+def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path, sqlite_encryption):
     old = ledger(admin, "Before")
     output = call(admin, "POST", "/backups")
-    assert output.content.startswith(b"SQLite format 3")
+    assert output.content.startswith(b"SQLite format 3\x00") == (not sqlite_encryption)
     saved = tmp_path / "saved.sqlite3"
     saved.write_bytes(output.content)
     after = ledger(admin, "After")
@@ -713,7 +716,6 @@ def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path):
     call(admin, "GET", "/ledgers", status=401)
     sign_in(admin, "admin")
     assert [row["id"] for row in call(admin, "GET", "/ledgers").json()] == [old]
-    from sqlite3 import connect
-    from contextlib import closing
-    with closing(connect(before)) as db:
+    assert before.read_bytes().startswith(b"SQLite format 3\x00") == (not sqlite_encryption)
+    with closing(connect_sqlite(before)) as db:
         assert db.execute("SELECT id FROM ledgers ORDER BY id").fetchall() == [(old,), (after,)]

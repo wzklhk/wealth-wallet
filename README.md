@@ -6,6 +6,8 @@
 
 安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，运行时可离线。
 
+SQLite 默认使用 SQLCipher 加密。首次启动前，将 `.env.example` 复制为 `.env`，并设置随机的 `SQLITE_PASSWORD`。如需使用明文 SQLite，在 `.env` 中设置 `SQLITE_ENCRYPTION=false`。已有数据库的切换步骤见 [部署与运维](docs/DEPLOYMENT.md#sqlite-加密与格式转换)。
+
 - Windows 下在项目根目录打开 PowerShell，运行 `.\run.ps1`。如果 PowerShell 的执行策略阻止了脚本运行，可用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` 单独启动一次。
 - 在 Linux 或 macOS 中运行 `bash run.sh`。
 

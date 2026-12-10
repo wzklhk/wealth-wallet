@@ -10,10 +10,22 @@ from app.main import create_app
 BACKEND = Path(__file__).resolve().parents[1]
 HEADERS = {"X-Wealth-Request": "1"}
 PASSWORD = "example-test-password"
+SQLITE_PASSWORD = "test SQLite password '带引号'"
 
 
 @pytest.fixture()
-def app(tmp_path, monkeypatch):
+def sqlite_encryption(request, monkeypatch):
+    enabled = getattr(request, "param", True)
+    monkeypatch.setattr("app.config.SQLITE_ENCRYPTION", enabled)
+    if enabled:
+        monkeypatch.setenv("SQLITE_PASSWORD", SQLITE_PASSWORD)
+    else:
+        monkeypatch.delenv("SQLITE_PASSWORD", raising=False)
+    return enabled
+
+
+@pytest.fixture()
+def app(tmp_path, monkeypatch, sqlite_encryption):
     url = f"sqlite:///{(tmp_path / 'test.sqlite3').as_posix()}"
     monkeypatch.setattr("app.config.DATABASE_URL", url)
     monkeypatch.setattr("app.config.BACKUP_DIR", tmp_path / "backups")

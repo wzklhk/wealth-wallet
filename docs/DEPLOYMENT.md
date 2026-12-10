@@ -8,19 +8,26 @@
 
 管理员点击「获取汇率」时，后端通过 HTTPS 向 Frankfurter 查询所选币种对和日期。请求只包含两个币种代码和日期。表单使用服务返回的实际报价日期，管理员核对后手动保存。手动填写汇率可离线完成。 [Frankfurter API](https://frankfurter.dev/)
 
-## 转换旧版加密数据库
+## SQLite 加密与格式转换
 
-应用使用原生 SQLite，数据库和全量备份为明文。若已有旧版加密数据库或备份，请先停止服务，用原密码将其导出到一个新的明文 SQLite 文件。使用 `PRAGMA integrity_check` 确认新库可读后，将 `DATABASE_URL` 指向新库。 [SQLCipher 导出步骤](https://www.zetetic.net/sqlcipher/encrypting-plaintext-databases/#decrypting-a-sqlcipher-database)
+在仓库根目录的 `.env` 或进程环境中设置 `SQLITE_ENCRYPTION`。省略此项或设置为 `true` 时，应用、Alembic、Demo 和全量备份使用 SQLCipher 4，并要求设置 `SQLITE_PASSWORD`。请使用唯一的随机密码并单独保管。设置为 `false` 时，应用及全量备份使用原生 SQLite，运行时不需要密码。
+
+切换已有数据库的模式前，先停止服务，将 `DATABASE_URL` 保持指向源文件，并设置 `SQLITE_PASSWORD`。加密时该密码用于新库，解密时该密码用于打开源库。用项目虚拟环境的 Python，从仓库根目录运行命令。PowerShell 先执行 `$env:PYTHONPATH = 'backend'`，Bash 先执行 `export PYTHONPATH=backend`。
+
+- 将明文库转换为加密库，运行 `python -m app.maintenance encrypt ./data/wallet-encrypted.db`。
+- 将加密库转换为明文库，运行 `python -m app.maintenance decrypt ./data/wallet-plaintext.db`。
+
+命令保留源文件，生成通过完整性校验的新副本。完成后将 `DATABASE_URL` 指向新文件，设置对应的 `SQLITE_ENCRYPTION`，再启动服务。旧备份也可以按相同步骤转换。
 
 ## 备份与恢复
 
-系统管理员可以通过设置下载 SQLite 全量备份。全量备份可能包含所有用户的敏感数据，请妥善保管。普通用户可导出授权账本的 Excel 或 JSON。
+系统管理员可以通过设置下载 SQLite 全量备份。备份与应用数据库采用相同的加密模式，加密备份使用当前 `SQLITE_PASSWORD`。普通用户可导出授权账本的 Excel 或 JSON，这些导出文件为明文。
 
-恢复会替换同一实例全部用户的数据。关闭财富钱包进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。工具校验完整性和迁移版本，先创建恢复前备份，再通过 SQLite 备份 API 写入并清除会话。
+恢复会替换同一实例全部用户的数据。关闭财富钱包进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。备份与目标数据库须使用相同的加密模式，加密时还须使用同一密码。工具校验完整性和迁移版本，先创建恢复前备份，再通过 SQLite 备份 API 写入并清除会话。
 
 ## 服务器部署
 
-Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。服务器模式首次启动空数据库前，需设置 `ADMIN_PASSWORD`。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。具有服务器文件访问权限的管理员可以读取未加密 SQLite 文件。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
+Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。服务器模式首次启动空数据库前，需设置 `ADMIN_PASSWORD`，加密模式还需设置 `SQLITE_PASSWORD`。Compose 从宿主机环境或 `.env` 读取 SQLite 配置，`DATABASE_URL` 使用容器内路径。转换已有卷时，停止服务，再用 `docker compose run --rm wallet python -m app.maintenance encrypt /app/data/wallet-encrypted.db` 或对应的 `decrypt` 命令。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
 
 ## Excel 与 CSV 导入导出
 

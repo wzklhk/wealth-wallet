@@ -49,7 +49,8 @@ initialize_backend() {
         "$system_python" -m venv .venv
     fi
     export PYTHONPATH="$backend_path${PYTHONPATH:+$path_separator$PYTHONPATH}"
-    if ! "$python" -m pip show wealth-wallet >/dev/null 2>&1; then
+    if ! "$python" -m pip show wealth-wallet >/dev/null 2>&1 ||
+        ! "$python" -m pip show sqlcipher3 >/dev/null 2>&1; then
         "$python" -m pip install -e ./backend
     fi
     "$python" -m alembic -c backend/alembic.ini upgrade head

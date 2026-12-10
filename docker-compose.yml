@@ -8,7 +8,9 @@ services:
     environment:
       APP_ENV: server
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      DATABASE_URL: sqlite:////app/data/wealth_wallet.db
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/wealth_wallet.db}
+      SQLITE_ENCRYPTION: ${SQLITE_ENCRYPTION:-true}
+      SQLITE_PASSWORD: ${SQLITE_PASSWORD:-}
       BACKUP_DIR: /app/backups
     volumes:
       - wallet-data:/app/data

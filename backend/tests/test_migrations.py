@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
@@ -10,7 +11,8 @@ from app.models import FinancialRecord, Ledger, Snapshot, User
 from conftest import BACKEND
 
 
-def test_migration_preserves_snapshots_and_account_references(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sqlite_encryption", [True, False], indirect=True)
+def test_migration_preserves_snapshots_and_account_references(tmp_path, monkeypatch, sqlite_encryption):
     url = f"sqlite:///{(tmp_path / 'legacy.sqlite3').as_posix()}"
     monkeypatch.setattr("app.config.DATABASE_URL", url)
     config = Config(str(BACKEND / "alembic.ini"))
