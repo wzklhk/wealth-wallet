@@ -5,6 +5,9 @@ describe('financial display', () => {
   it('keeps missing values and zero visually distinct', () => {
     expect(money(null, 'CNY', 'en-US')).toBe('—')
     expect(money('0.00', 'CNY', 'en-US')).toContain('0.00')
+    expect(money('0', null, 'zh-CN')).toBe('0')
+    expect(money('0', null, 'zh-CN', true)).toBe('••••')
+    expect(money('1', null, 'zh-CN')).toBe('—')
   })
   it('hides money and percentages without fabricating missing values', () => {
     expect(money('3995.10', 'USD', 'en-US', true)).toBe('••••')

@@ -400,6 +400,34 @@ def test_single_snapshot_endpoints_check_both_source_and_destination_permissions
         call(client, "DELETE", source_path, status=204)
 
 
+def test_snapshot_history_paginates_whole_visible_dates(app, admin):
+    user(admin)
+    shared, readonly, private = (ledger(admin, name) for name in ("Shared", "Read-only", "Private"))
+    cash, reserve, hidden = (account(admin, item) for item in (shared, readonly, private))
+    member(admin, shared, "EDITOR")
+    member(admin, readonly, "VIEWER")
+    today = date.today()
+    recent, older = today - timedelta(days=1), today - timedelta(days=2)
+    first, second, third, _, _ = call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(cash, 10, recent), snapshot(reserve, -20, recent), snapshot(cash, 0, older),
+        snapshot(hidden, 30, today), snapshot(hidden, 45, recent),
+    ]}).json()
+    params = {"paginate_by_date": True, "limit": 1}
+    assert [row["account_id"] for row in call(admin, "GET", "/snapshots", params=params).json()] == [hidden]
+
+    with TestClient(app, headers=HEADERS) as client:
+        call(client, "GET", "/snapshots", status=401, params=params)
+        sign_in(client, "member")
+        assert call(client, "GET", "/snapshots", params=params).json() == [second, first]
+        assert call(client, "GET", "/snapshots", params={**params, "offset": 1}).json() == [third]
+        assert call(client, "GET", "/snapshots", params={**params, "offset": 2}).json() == []
+        assert call(client, "GET", "/snapshots", params={**params, "ledger_id": shared}).json() == [first]
+        assert call(client, "GET", "/snapshots", params={**params, "account_id": reserve}).json() == [second]
+        assert call(client, "GET", "/snapshots", params={**params, "end": older}).json() == [third]
+        assert call(client, "GET", "/snapshots", params={"limit": 1, "offset": 1}).json() == [first]
+        call(client, "GET", "/snapshots", status=404, params={**params, "ledger_id": private})
+
+
 def test_snapshot_batch_rollback_history_preview_and_archive(admin):
     current, prev = date.today(), date.today() - timedelta(days=3)
     book = ledger(admin)
@@ -407,6 +435,12 @@ def test_snapshot_batch_rollback_history_preview_and_archive(admin):
     debt = account(admin, book, "Debt")
     call(admin, "POST", "/snapshots/batch", status=404,
          json={"items": [snapshot(cash, "-12.05"), snapshot(9999, 42)]})
+    assert not call(admin, "GET", "/snapshots").json()
+    first_preview = call(admin, "POST", "/snapshots/preview",
+                         json={"items": [snapshot(debt, "-20", prev)]}).json()
+    assert first_preview["changes"] == [{"id": debt, "change": "-20.00"}]
+    assert first_preview["ledgers"][0]["net_worth"] == "-20.00"
+    assert first_preview["ledgers"][0]["complete"]
     assert not call(admin, "GET", "/snapshots").json()
     call(admin, "POST", "/snapshots/batch",
          json={"items": [snapshot(cash, "100.05", prev), snapshot(debt, "-20.00", prev)]})
@@ -426,9 +460,16 @@ def test_snapshot_batch_rollback_history_preview_and_archive(admin):
     assert call(admin, "GET", "/dashboard", params={"day": prev}).json()["net_worth"] == "80.05"
     assert call(admin, "GET", "/dashboard", params={"day": current}).json()["net_worth"] == "-20.00"
     missing = call(admin, "GET", "/dashboard", params={"day": prev - timedelta(days=1)}).json()
-    assert missing["net_worth"] is None and all(row["issue"] == "MISSING_SNAPSHOT" for row in missing["accounts"])
-    assert all(row["currency"] is None for row in missing["accounts"])
-    assert missing["assets"] is None and missing["liabilities"] is None
+    assert missing["complete"] and not missing["issues"]
+    assert missing["net_worth"] == missing["assets"] == missing["liabilities"] == "0.00"
+    assert [(row["status"], row["currency"], row["snapshot_date"], row["original"], row["converted"])
+            for row in missing["accounts"]] == [("MISSING", None, None, "0", "0.00")] * 2
+
+    empty_book = ledger(admin, "Empty ledger")
+    empty_account = account(admin, empty_book)
+    assert call(admin, "POST", f"/accounts/{empty_account}/archive", json={}).json()["is_archived"]
+    account(admin, empty_book, "No balance yet")
+    assert call(admin, "POST", f"/ledgers/{empty_book}/archive", json={}).json()["is_archived"]
 
 
 def test_snapshot_sign_changes_update_reports_and_allocations(admin):
@@ -457,7 +498,7 @@ def test_snapshot_sign_changes_update_reports_and_allocations(admin):
     assert historical["allocations"]["account"] == [{"name": "Card", "amount": "25.00"}]
 
 
-def test_monthly_history_exposes_known_balances_when_an_account_has_no_prior_snapshot(admin):
+def test_monthly_history_uses_zero_when_an_account_has_no_prior_snapshot(admin):
     day = date.today()
     prior_month = day.replace(day=1) - timedelta(days=1)
     no_snapshots = prior_month.replace(day=1) - timedelta(days=1)
@@ -465,23 +506,31 @@ def test_monthly_history_exposes_known_balances_when_an_account_has_no_prior_sna
     cash = account(admin, book)
     card = account(admin, book, "Card")
     new_account = account(admin, book, "New account")
+    empty_account = account(admin, book, "No snapshots", is_investable=True)
     call(admin, "POST", "/snapshots/batch", json={"items": [
         snapshot(cash, "125.50", prior_month), snapshot(card, "-25.50", prior_month),
         snapshot(new_account, "0", day),
     ]})
     report = call(admin, "GET", "/dashboard", params={"start": no_snapshots.replace(day=1), "day": day}).json()
-    empty, partial, current = report["history"]
-    assert empty["valued_account_count"] == 0 and empty["net_worth"] is None
-    assert partial["date"] == prior_month.isoformat()
-    assert partial["valued_account_count"] == 2 and partial["account_count"] == 3
-    assert not partial["complete"] and partial["net_worth"] is None
-    assert (partial["known_assets"], partial["known_liabilities"], partial["known_net_worth"]) == (
+    empty, historical, current = report["history"]
+    assert empty["complete"] and empty["valued_account_count"] == empty["account_count"] == 4
+    assert empty["net_worth"] == "0.00"
+    assert historical["date"] == prior_month.isoformat()
+    assert historical["complete"] and historical["valued_account_count"] == historical["account_count"] == 4
+    assert (historical["assets"], historical["liabilities"], historical["net_worth"]) == (
         "125.50", "25.50", "100.00",
     )
-    assert partial["ledgers"][0]["known_net_worth"] == "100.00"
-    assert partial["ledgers"][0]["valued_account_count"] == 2
-    assert current["complete"] and current["valued_account_count"] == 3
+    assert historical["ledgers"][0]["net_worth"] == "100.00"
+    assert historical["ledgers"][0]["valued_account_count"] == 4
+    assert current["complete"] and current["valued_account_count"] == 4
     assert current["net_worth"] == report["net_worth"] == "100.00"
+    assert report["investable_assets"] == "0.00" and not report["issues"]
+    positions = {row["id"]: row for row in report["accounts"]}
+    assert positions[cash]["status"] == "CARRIED_FORWARD"
+    assert positions[new_account]["status"] == "UPDATED" and positions[new_account]["converted"] == "0.00"
+    assert positions[empty_account]["status"] == "MISSING" and positions[empty_account]["converted"] == "0.00"
+    assert call(admin, "GET", f"/accounts/{empty_account}").json()["latest"] is None
+    assert call(admin, "GET", "/snapshots", params={"account_id": empty_account}).json() == []
 
 
 def test_snapshot_currency_changes_and_historical_valuation(admin):
@@ -569,7 +618,7 @@ def test_fx_direct_inverse_cross_precision_and_provenance(admin):
     assert today["accounts"][1]["converted"] == "-5.00"
     assert call(admin, "GET", "/dashboard", params={"currency": "USD"}).json()["accounts"][0]["original"] == "10.05"
     older = call(admin, "GET", "/dashboard", params={"day": prev - timedelta(days=1)}).json()
-    assert older["net_worth"] is None
+    assert older["net_worth"] == "0.00" and older["complete"]
     call(admin, "GET", "/dashboard", params={"currency": "NPR"})
     assert call(admin, "GET", "/dashboard", params={"currency": "NPR"}).json()["issues"][0]["issue"] == "MISSING_RATE"
     quote(admin, "USD", "EUR", "0.9", prev, correct_id=first["id"], confirm_history_change=True)

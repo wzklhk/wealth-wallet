@@ -64,11 +64,11 @@ def preferences(ledger_id: int, item: LedgerPreferences, db: DB, user: Viewer):
 
 
 def check_archive(db: DB, account: Account, confirm: bool):
-    if account.is_archived:
+    if account.is_archived or confirm:
         return
     snapshot = latest_snapshot(db, account.id, date.today())
-    if (snapshot is None or snapshot.balance != 0) and not confirm:
-        raise HTTPException(409, "Explicitly confirm removing accounts with nonzero or unknown balances from current totals")
+    if snapshot is not None and snapshot.balance != 0:
+        raise HTTPException(409, "Explicitly confirm removing accounts with nonzero balances from current totals")
 
 
 @router.post("/ledgers/{ledger_id}/archive")

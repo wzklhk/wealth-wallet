@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { CalendarClock, Save } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ArrowLeft, CalendarClock, Save } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
@@ -13,11 +14,13 @@ import type { Draft, LedgerTotals, Snapshot } from '../types'
 
 const { t } = useI18n()
 const wallet = useWallet()
-const tab = ref('update')
+const route = useRoute()
+const batchMode = computed(() => route.query.mode === 'batch')
 const day = ref(localDate())
 const draft = ref<Draft[]>([])
 const error = ref('')
 const draftFailed = ref(false)
+const draftLoading = ref(false)
 const previewError = ref('')
 const busy = ref(false)
 const previews = ref<Array<LedgerTotals & {currency:string}>>([])
@@ -53,15 +56,21 @@ function update(row: Draft, property: keyof SnapshotFields, value: string) {
 async function load() {
   const id = ++draftId
   draftFailed.value = false; error.value = ''
+  draftLoading.value = Boolean(day.value)
   if (!day.value) return
   try {
     const result = await api.get<Draft[]>('/snapshots/draft',{params:{day:day.value}})
     if (id === draftId) draft.value = result.data
   } catch (err) {
     if (id === draftId) { draftFailed.value = true; error.value = errorMessage(err) }
+  } finally {
+    if (id === draftId) draftLoading.value = false
   }
 }
-watch(day,() => { draft.value = []; load() })
+watch(day, () => { draft.value = []; if (batchMode.value) load() })
+watch(batchMode, active => {
+  if (active) { draft.value = []; load() }
+}, { immediate: true })
 watch([items,valid],() => {
   const id = ++previewId
   clearTimeout(timer); previews.value = []; changes.value = {}; previewError.value = ''
@@ -76,7 +85,6 @@ watch([items,valid],() => {
     } catch (err) { if (id === previewId) previewError.value = errorMessage(err) }
   },250)
 })
-onMounted(load)
 onBeforeUnmount(() => clearTimeout(timer))
 async function save() {
   if (!items.value.length || !valid.value) return
@@ -104,19 +112,26 @@ function nextInput(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="page-heading"><div><h1>{{ t('snapshots.balanceSnapshots') }}</h1><p>{{ t('snapshots.description') }}</p></div><button v-if="tab === 'update'" class="button primary" :disabled="!items.length || !valid || busy" @click="save"><Save :size="17" />{{ t('snapshots.saveBalances') }}<span v-if="items.length">· {{ items.length }}</span></button></div>
-  <div class="tabs"><button :class="{active:tab === 'update'}" @click="tab = 'update'">{{ t('common.updateBalances') }}</button><button :class="{active:tab === 'history'}" @click="tab = 'history'">{{ t('snapshots.history') }}</button></div>
-  <p v-if="error && tab === 'update'" class="notice error" role="alert">{{ error }}</p>
-  <template v-if="tab === 'update'">
+  <template v-if="batchMode">
+    <div class="page-heading">
+      <h1>{{ t('snapshots.batchEntry') }}</h1>
+      <div class="inline-actions">
+        <RouterLink class="button secondary" to="/snapshots"><ArrowLeft :size="17" />{{ t('snapshots.history') }}</RouterLink>
+        <button class="button primary" :disabled="!items.length || !valid || busy" @click="save">
+          <Save :size="17" />{{ t('snapshots.saveBalances') }}<span v-if="items.length">· {{ items.length }}</span>
+        </button>
+      </div>
+    </div>
+    <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <div class="filter-bar"><label class="filter-label filter-control">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ t('snapshots.entryHint') }}</span></div>
     <p v-if="!valid" class="notice error">{{ t('snapshots.invalidBalance') }}</p>
     <p v-if="previewError" class="notice warning">{{ previewError }}</p>
     <button v-if="draftFailed" class="button secondary" @click="load">{{ t('common.retry') }}</button>
-    <div v-else-if="!groups.length" class="panel empty"><CalendarClock :size="34" /><p>{{ t('snapshots.noEditableAccountsForThisDate') }}</p><RouterLink class="text-button" to="/accounts">{{ t('snapshots.goToAccounts') }}</RouterLink></div>
+    <div v-else-if="!draftLoading && !groups.length" class="panel empty"><CalendarClock :size="34" /><p>{{ t('snapshots.noEditableAccountsForThisDate') }}</p><RouterLink class="text-button" to="/accounts">{{ t('snapshots.goToAccounts') }}</RouterLink></div>
     <article v-for="group in groups" :key="group.id" class="panel">
       <div class="panel-heading"><div><h2>{{ group.name }}</h2><p>{{ t('common.accountCount', group.rows.length) }}</p></div></div>
       <div class="table-wrap"><table class="snapshot-table"><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('snapshots.previousBalance') }}</th><th>{{ t('snapshots.currentBalance') }}</th><th>{{ t('common.currency') }}</th><th>{{ t('snapshots.change') }}</th><th>{{ t('common.notes') }}</th></tr></thead>
-      <tbody><tr v-for="row in group.rows" :key="row.id"><td><strong>{{ row.name }}</strong><small v-if="row.current">{{ t('snapshots.saved') }}</small></td><td>{{ fmt(row.previous?.balance,row.previous?.currency) }}<small v-if="row.previous">{{ row.previous.currency }} · {{ formatDate(row.previous.snapshot_date, wallet.language) }}</small><small v-else>{{ t('snapshots.noEarlierBalance') }}</small></td>
+      <tbody><tr v-for="row in group.rows" :key="row.id"><td><strong>{{ row.name }}</strong><small v-if="row.current">{{ t('snapshots.saved') }}</small></td><td>{{ fmt(row.previous?.balance ?? '0', row.previous?.currency) }}<small v-if="row.previous">{{ row.previous.currency }} · {{ formatDate(row.previous.snapshot_date, wallet.language) }}</small><small v-else>{{ t('snapshots.noEarlierSnapshot') }}</small></td>
         <td><input :id="'balance-' + row.id" :type="wallet.hidden ? 'password' : 'text'" data-balance-input :aria-label="t('snapshots.balanceInput', { account: row.name })" :value="field(row).balance" placeholder="—" :disabled="busy" @input="update(row,'balance',($event.target as HTMLInputElement).value)" @keydown.enter.prevent="nextInput" /></td>
         <td>
           <CurrencySelect :label="t('snapshots.currencyInput', { account: row.name })" compact
@@ -129,5 +144,5 @@ function nextInput(event: KeyboardEvent) {
       </tbody></table></div>
     </article>
   </template>
-  <SnapshotHistory v-else @changed="load" />
+  <SnapshotHistory v-else />
 </template>

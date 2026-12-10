@@ -33,7 +33,7 @@ const chineseDetails: Record<string, string> = {
   'Edit the existing monthly summary or use a distinct category': '请编辑已有月度汇总或使用其他分类',
   'Endpoint not found': '找不到该接口',
   'Enter a nonnegative amount for this record type': '此记录类型要求输入非负金额',
-  'Explicitly confirm removing accounts with nonzero or unknown balances from current totals': '请明确确认从当前统计中移除非零余额或余额未知的账户',
+  'Explicitly confirm removing accounts with nonzero balances from current totals': '请确认从当前统计中移除余额非零的账户',
   'Field mapping must be a JSON object': '字段映射必须是 JSON 对象',
   'Field mapping must use a sheet name and canonical-to-uploaded header pairs': '请按工作表名称配置字段映射，将模板字段对应到上传文件的列标题',
   'Financial record not found': '找不到该财务记录',

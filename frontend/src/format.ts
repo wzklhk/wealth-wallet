@@ -3,8 +3,9 @@ export function localDate(value = new Date()) {
 }
 
 export function money(value: string | null | undefined, currency: string | null | undefined, locale: string, hide = false) {
-  if (value === null || value === undefined || !currency) return '—'
+  if (value === null || value === undefined || (!currency && !/^0(?:\.0+)?$/.test(value))) return '—'
   if (hide) return '••••'
+  if (!currency) return new Intl.NumberFormat(locale).format(0)
   // ECMA-402 formats decimal strings exactly in modern browsers.
   const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
   return (formatter.format as unknown as (decimal: string) => string)(value)

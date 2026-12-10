@@ -89,7 +89,17 @@ async function archive(row: Account) {
   <article v-for="group in groups" :key="group.id" class="panel">
     <div class="panel-heading"><div><h2>{{ group.name }}</h2><p>{{ t('common.accountCount', group.rows.length) }}</p></div></div>
     <div class="table-wrap"><table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('common.type') }}</th><th>{{ t('common.originalCurrency') }}</th><th>{{ t('accounts.latestBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('accounts.lastSnapshot') }}</th><th>{{ t('common.actions') }}</th></tr></thead>
-    <tbody><tr v-for="row in group.rows" :key="row.id"><td><RouterLink :to="{path:'/analytics',query:{account:row.id}}">{{ row.name }}</RouterLink><small>{{ row.institution }}</small></td><td>{{ row.type || '—' }}</td><td>{{ row.latest?.currency || '—' }}</td><td>{{ fmt(row.latest?.balance,row.latest?.currency) }}</td><td>{{ fmt(positions.get(row.id)?.converted,report?.currency || wallet.user!.base_currency) }}</td><td>{{ formatDate(row.latest?.snapshot_date, wallet.language) }}<small>{{ row.is_archived ? t('common.archived') : enumLabel(positions.get(row.id)?.status || 'MISSING') }}</small></td><td><div v-if="row.role !== 'VIEWER' && !row.is_archived" class="inline-actions"><button class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button><button class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button></div></td></tr></tbody></table></div>
+    <tbody><tr v-for="row in group.rows" :key="row.id">
+      <td><RouterLink :to="{path:'/analytics',query:{account:row.id}}">{{ row.name }}</RouterLink><small>{{ row.institution }}</small></td>
+      <td>{{ row.type || '—' }}</td><td>{{ row.latest?.currency || '—' }}</td>
+      <td>{{ fmt(row.latest?.balance ?? '0', row.latest?.currency) }}</td>
+      <td>{{ fmt(positions.get(row.id)?.converted, report?.currency || wallet.user!.base_currency) }}</td>
+      <td>{{ formatDate(row.latest?.snapshot_date, wallet.language) }}
+        <small v-if="row.is_archived">{{ t('common.archived') }}</small>
+        <small v-else-if="positions.has(row.id) || !row.latest">{{ enumLabel(positions.get(row.id)?.status || 'MISSING') }}</small>
+      </td>
+      <td><div v-if="row.role !== 'VIEWER' && !row.is_archived" class="inline-actions"><button class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button><button class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button></div></td>
+    </tr></tbody></table></div>
   </article>
   <div v-if="offset || rows.length === limit" class="pagination"><button class="button secondary compact" :disabled="!offset" @click="offset -= limit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="rows.length < limit" @click="offset += limit">{{ t('common.next') }}</button></div>
   <el-dialog v-model="open" :title="editing ? t('accounts.editAccount') : t('accounts.newAccount')" width="min(580px, 94vw)">

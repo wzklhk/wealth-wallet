@@ -157,7 +157,7 @@ const pieOption = computed(() => {
     <div class="page-heading">
       <div><h1>{{ analytics ? t('common.analytics') : t('dashboard.wealthOverview') }}</h1>
         <p>{{ analytics ? t('dashboard.analyticsDescription') : t('dashboard.overviewDescription') }}</p></div>
-      <RouterLink class="button primary" to="/snapshots"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
+      <RouterLink class="button primary" :to="{ path: '/snapshots', query: { mode: 'batch' } }"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
     </div>
     <div class="filter-bar">
       <label class="filter-label filter-control"><CalendarDays :size="16" aria-hidden="true" /><input v-model="day" type="date" :max="localDate()" :aria-label="t('dashboard.valuationDate')" /></label>

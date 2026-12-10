@@ -79,12 +79,6 @@ def totals(rows: list[dict], code: str) -> dict:
         assets = liabilities = investable = Decimal(0)
         assets_ok = liabilities_ok = investable_ok = True
         for row in rows:
-            if row["original"] is None:
-                assets_ok = liabilities_ok = False
-                if row["is_investable"]:
-                    investable_ok = False
-                continue
-
             original = Decimal(row["original"])
             amount = row["converted"]
             if original > 0:
@@ -137,24 +131,25 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
     factors: dict = {}
     grouped: dict = defaultdict(list)
     all_rows: list = []
+    zero = decimal_text(quantize(Decimal(0), code))
     for account, snapshot in db.execute(query.order_by(Account.sort_order, Account.id)):
         row = {"id": account.id, "ledger_id": account.ledger_id, "name": account.name,
-               "currency": None, "type": account.type,
-               "institution": account.institution, "is_investable": account.is_investable,
-               "snapshot_date": None, "original": None, "converted": None, "rate": None, "rate_path": [],
-               "status": "MISSING", "issue": "MISSING_SNAPSHOT"}
-        if snapshot:
+               "type": account.type, "institution": account.institution, "is_investable": account.is_investable,
+               "rate": None, "rate_path": []}
+        if snapshot is None:
+            row.update(currency=None, snapshot_date=None, original="0", converted=zero, status="MISSING", issue=None)
+        else:
             if snapshot.currency not in factors:
                 factors[snapshot.currency] = rates.factor(snapshot.currency, code)
             rate, path = factors[snapshot.currency]
             original = as_major(snapshot.balance, snapshot.currency)
             row.update(currency=snapshot.currency, snapshot_date=snapshot.snapshot_date, original=decimal_text(original),
-                       status="UPDATED" if snapshot.snapshot_date == day else "CARRIED_FORWARD",
+                       converted=None, status="UPDATED" if snapshot.snapshot_date == day else "CARRIED_FORWARD",
                        issue="MISSING_RATE" if rate is None else None, rate_path=path)
             if rate is not None:
                 row.update(converted=decimal_text(converted(original, rate, code)), rate=decimal_text(rate))
             elif not original:
-                row.update(converted=decimal_text(quantize(original, code)), issue=None)
+                row.update(converted=zero, issue=None)
         grouped[account.ledger_id].append(row)
         all_rows.append(row)
     return {
@@ -258,7 +253,7 @@ def months(start: date, end: date):
 
 def asset_allocations(report: dict) -> dict:
     ledgers = {item["id"]: item for item in report["ledgers"]}
-    assets = [row for row in report["accounts"] if row["original"] is not None and Decimal(row["original"]) > 0]
+    assets = [row for row in report["accounts"] if Decimal(row["original"]) > 0]
     dimensions = {
         "ledger": lambda row: ledgers[row["ledger_id"]]["name"],
         "ledger_type": lambda row: ledgers[row["ledger_id"]]["type"],

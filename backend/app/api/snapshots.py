@@ -7,7 +7,7 @@ from ..models import Account, Ledger, Membership, Snapshot, User
 from ..schemas import SnapshotBatch, SnapshotData
 from ..security import DB, WRITERS, Viewer, ledger_access
 from ..services.entries import latest_snapshot, money_values, save_snapshot, snapshot_account_access, snapshot_fields, values
-from ..services.money import as_major, decimal_text
+from ..services.money import as_major, decimal_text, quantize
 from ..services.reporting import pick_ledgers, valuation
 
 router = APIRouter(tags=["Snapshots"])
@@ -55,7 +55,8 @@ def snapshot_draft(db: DB, user: Viewer, day: date):
 @router.get("/snapshots")
 def snapshots(db: DB, user: Viewer, account_id: int | None = None, ledger_id: int | None = None,
               start: date | None = None, end: date | None = None,
-              offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500)):
+              offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500),
+              paginate_by_date: bool = False):
     query = snapshot_scope(select(Snapshot).join(Account), user)
     if account_id is not None:
         snapshot_account_access(db, user, account_id)
@@ -70,9 +71,14 @@ def snapshots(db: DB, user: Viewer, account_id: int | None = None, ledger_id: in
         query = query.where(Snapshot.snapshot_date >= start)
     if end:
         query = query.where(Snapshot.snapshot_date <= end)
-    return [money_values(row) for row in db.scalars(query.order_by(
-        Snapshot.snapshot_date.desc(), Snapshot.id.desc(),
-    ).offset(offset).limit(limit))]
+    if paginate_by_date:
+        dates = (query.with_only_columns(Snapshot.snapshot_date).distinct()
+                 .order_by(Snapshot.snapshot_date.desc()).offset(offset).limit(limit))
+        query = query.where(Snapshot.snapshot_date.in_(dates))
+    else:
+        query = query.offset(offset).limit(limit)
+    query = query.order_by(Snapshot.snapshot_date.desc(), Snapshot.id.desc())
+    return [money_values(row) for row in db.scalars(query)]
 
 
 @router.post("/snapshots/batch")
@@ -104,7 +110,9 @@ def preview(item: SnapshotBatch, db: DB, user: Viewer):
             save_snapshot(db, user, row, confirm=True)
             prior = latest_snapshot(db, row.account_id, day, previous=True)
             change = None
-            if prior and prior.currency == row.currency:
+            if prior is None:
+                change = decimal_text(quantize(row.balance, row.currency))
+            elif prior.currency == row.currency:
                 change = decimal_text(row.balance - as_major(prior.balance, prior.currency))
             changes.append({"id": row.account_id, "change": change})
         summaries = []

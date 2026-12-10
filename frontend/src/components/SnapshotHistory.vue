@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Eye, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronRight, Eye, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
 import { confirm } from '../confirm'
 import { formatDate, localDate, money } from '../format'
@@ -16,15 +16,14 @@ interface SnapshotAccount {
 }
 interface SnapshotDetails extends Snapshot { creator_name: string; created_at: string; updated_at: string }
 
-const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const wallet = useWallet()
-const history = ref<Snapshot[]>([])
+const history = ref<Array<{ date: string; rows: Snapshot[] }>>([])
 const accounts = ref<SnapshotAccount[]>([])
 const ledgerId = ref<number | ''>('')
 const accountId = ref<number | ''>('')
 const offset = ref(0)
-const pageSize = 100
+const pageSize = 20
 const hasNext = ref(false)
 const loading = ref(false)
 const refsFailed = ref(false)
@@ -71,15 +70,21 @@ async function loadHistory() {
   try {
     const { data } = await api.get<Snapshot[]>('/snapshots', { params: {
       ledger_id: ledgerId.value || undefined, account_id: accountId.value || undefined,
-      offset: offset.value, limit: pageSize + 1,
+      paginate_by_date: true, offset: offset.value, limit: pageSize + 1,
     } })
     if (id !== requestId) return
     if (!data.length && offset.value) {
       offset.value = Math.max(0, offset.value - pageSize)
       return
     }
-    history.value = data.slice(0, pageSize)
-    hasNext.value = data.length > pageSize
+    const dates = new Map<string, Snapshot[]>()
+    for (const row of data) {
+      const rows = dates.get(row.snapshot_date)
+      if (rows) rows.push(row)
+      else dates.set(row.snapshot_date, [row])
+    }
+    history.value = [...dates].slice(0, pageSize).map(([date, rows]) => ({ date, rows }))
+    hasNext.value = dates.size > pageSize
   } catch (err) { if (id === requestId) error.value = err }
   finally { if (id === requestId) loading.value = false }
 }
@@ -135,7 +140,6 @@ async function save() {
       await api.put(`/snapshots/${editing.value.id}`, { ...form })
     } else await api.post('/snapshots', { ...form })
     dialog.value = false
-    emit('changed')
     ElMessage.success(t('snapshots.snapshotSaved'))
     await loadHistory()
   } catch (err) { formError.value = err }
@@ -148,7 +152,6 @@ async function remove(row: Snapshot) {
   try {
     try { await confirm(t('snapshots.confirmDelete')) } catch { return }
     await api.delete(`/snapshots/${row.id}`)
-    emit('changed')
     ElMessage.success(t('snapshots.snapshotDeleted'))
     await loadHistory()
   } catch (err) { error.value = err }
@@ -157,6 +160,17 @@ async function remove(row: Snapshot) {
 </script>
 
 <template>
+  <div class="page-heading">
+    <h1>{{ t('snapshots.balanceSnapshots') }}</h1>
+    <div v-if="writableAccounts.length" class="inline-actions snapshot-actions">
+      <RouterLink class="button secondary" :to="{ path: '/snapshots', query: { mode: 'batch' } }">
+        {{ t('snapshots.batchEntry') }}
+      </RouterLink>
+      <button class="button primary" :disabled="busy" @click="openForm()">
+        <Plus :size="17" />{{ t('snapshots.newSnapshot') }}
+      </button>
+    </div>
+  </div>
   <div class="filter-bar">
     <el-select :model-value="ledgerId" class="filter-control" filterable :empty-values="[null, undefined]"
       :aria-label="t('common.ledger')" @change="changeLedger">
@@ -167,31 +181,38 @@ async function remove(row: Snapshot) {
       <el-option value="" :label="t('snapshots.allAccounts')" />
       <el-option v-for="row in filterAccounts" :key="row.id" :label="ledgerId ? row.name : accountLabel(row)" :value="row.id" />
     </el-select>
-    <button v-if="writableAccounts.length" class="button primary compact" :disabled="busy" @click="openForm()">
-      <Plus :size="17" />{{ t('snapshots.newSnapshot') }}
-    </button>
   </div>
   <p v-if="error" class="notice error" role="alert">{{ errorMessage(error) }}</p>
   <button v-if="error || refsFailed" class="button secondary compact" :disabled="loading || busy" @click="reload">{{ t('common.retry') }}</button>
   <div v-if="!loading && !error && !history.length" class="panel empty">{{ t('snapshots.noSnapshotsInThisView') }}</div>
-  <article v-if="history.length" class="panel table-wrap" :aria-busy="loading"><table>
-    <thead><tr>
-      <th>{{ t('common.date') }}</th><th>{{ t('common.ledger') }}</th><th>{{ t('common.account') }}</th>
-      <th>{{ t('common.balance') }}</th><th>{{ t('common.currency') }}</th><th>{{ t('common.notes') }}</th><th>{{ t('common.actions') }}</th>
-    </tr></thead>
-    <tbody><tr v-for="row in history" :key="row.id">
-      <td>{{ formatDate(row.snapshot_date, wallet.language) }}</td><td>{{ accountMap.get(row.account_id)?.ledger_name }}</td>
-      <td>{{ accountMap.get(row.account_id)?.name ?? row.account_id }}</td><td>{{ amount(row) }}</td>
-      <td>{{ row.currency }}</td><td>{{ row.notes || '—' }}</td>
-      <td><div class="inline-actions">
-        <button class="icon-button" :title="t('snapshots.viewSnapshot')" :aria-label="t('snapshots.viewSnapshot')" :disabled="busy || loading" @click="view(row)"><Eye :size="16" /></button>
-        <template v-if="accountMap.get(row.account_id)?.can_write">
-          <button class="icon-button" :title="t('common.edit')" :aria-label="t('common.edit')" :disabled="busy || loading" @click="openForm(row)"><Pencil :size="16" /></button>
-          <button class="icon-button danger" :title="t('common.delete')" :aria-label="t('common.delete')" :disabled="busy || loading" @click="remove(row)"><Trash2 :size="16" /></button>
-        </template>
-      </div></td>
-    </tr></tbody>
-  </table></article>
+  <div :aria-busy="loading">
+    <details v-for="(group, index) in history" :key="group.date" class="panel snapshot-card" :open="index === 0">
+      <summary class="snapshot-summary">
+        <time :datetime="group.date">{{ formatDate(group.date, wallet.language) }}</time>
+        <span class="muted">{{ t('common.accountCount', group.rows.length) }}</span>
+        <ChevronRight :size="18" aria-hidden="true" />
+      </summary>
+      <div class="table-wrap"><table>
+        <thead><tr>
+          <th scope="col">{{ t('common.ledger') }}</th><th scope="col">{{ t('common.account') }}</th>
+          <th scope="col">{{ t('common.balance') }}</th><th scope="col">{{ t('common.currency') }}</th>
+          <th scope="col">{{ t('common.notes') }}</th><th scope="col">{{ t('common.actions') }}</th>
+        </tr></thead>
+        <tbody><tr v-for="row in group.rows" :key="row.id">
+          <td>{{ accountMap.get(row.account_id)?.ledger_name }}</td>
+          <td>{{ accountMap.get(row.account_id)?.name ?? row.account_id }}</td><td>{{ amount(row) }}</td>
+          <td>{{ row.currency }}</td><td class="snapshot-notes">{{ row.notes || '—' }}</td>
+          <td><div class="inline-actions">
+            <button class="icon-button" :title="t('snapshots.viewSnapshot')" :aria-label="t('snapshots.viewSnapshot')" :disabled="busy || loading" @click="view(row)"><Eye :size="16" /></button>
+            <template v-if="accountMap.get(row.account_id)?.can_write">
+              <button class="icon-button" :title="t('common.edit')" :aria-label="t('common.edit')" :disabled="busy || loading" @click="openForm(row)"><Pencil :size="16" /></button>
+              <button class="icon-button danger" :title="t('common.delete')" :aria-label="t('common.delete')" :disabled="busy || loading" @click="remove(row)"><Trash2 :size="16" /></button>
+            </template>
+          </div></td>
+        </tr></tbody>
+      </table></div>
+    </details>
+  </div>
   <div v-if="offset || hasNext" class="pagination">
     <button class="button secondary compact" :disabled="!offset || loading || busy" @click="offset -= pageSize">{{ t('common.previous') }}</button>
     <button class="button secondary compact" :disabled="!hasNext || loading || busy" @click="offset += pageSize">{{ t('common.next') }}</button>
@@ -234,5 +255,23 @@ async function remove(row: Snapshot) {
 </template>
 
 <style scoped>
+.snapshot-actions { flex-wrap: wrap; }
+.snapshot-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 18px;
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+.snapshot-summary::-webkit-details-marker { display: none; }
+.snapshot-summary:hover { background: var(--surface-alt); }
+.snapshot-summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.snapshot-summary time { flex: 1; font-weight: 650; }
+.snapshot-summary svg { flex-shrink: 0; }
+.snapshot-card[open] > .snapshot-summary svg { transform: rotate(90deg); }
+.snapshot-card .table-wrap { border-top: 1px solid var(--border); border-radius: 0 0 14px 14px; }
+.snapshot-card table { min-width: 580px; }
 .snapshot-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

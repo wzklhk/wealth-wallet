@@ -27,7 +27,7 @@ export interface RateStep {
 }
 export interface Position {
   id: number; ledger_id: number; name: string; currency: string | null; type: string; institution: string
-  original: string | null; converted: string | null; rate: string | null; rate_path: RateStep[]
+  original: string; converted: string | null; rate: string | null; rate_path: RateStep[]
   snapshot_date: string | null; status: string; issue: string | null
 }
 export interface Totals {
