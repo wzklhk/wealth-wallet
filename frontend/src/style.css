@@ -282,6 +282,10 @@ summary { cursor: pointer; }
 .member-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border); padding: 8px 0; }
 .member-list small { display: block; }
 .mapping-label { margin-top: 9px; }
+.import-file { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
+.import-file-label { font-weight: 630; }
+.import-file .button { flex-shrink: 0; }
+.import-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .import-result ul { padding-left: 18px; }
 .pagination { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .el-dialog, .el-message-box { border: 1px solid var(--border); border-radius: 14px; }

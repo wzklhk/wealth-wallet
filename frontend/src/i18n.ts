@@ -21,3 +21,16 @@ export const i18n = createI18n<[typeof en], Language, false>({
 export function enumLabel(value: string) {
   return Object.hasOwn(en.enums, value) ? i18n.global.t(`enums.${value}`) : value
 }
+
+const importSheetKeys = new Map<string, keyof typeof en.importSheets>([
+  ['Ledgers', 'ledgers'],
+  ['Accounts', 'accounts'],
+  ['Account Snapshots', 'snapshots'],
+  ['Exchange Rates', 'exchangeRates'],
+  ['Financial Records', 'financialRecords'],
+])
+
+export function importSheetLabel(name: string) {
+  const key = importSheetKeys.get(name)
+  return key ? i18n.global.t(`importSheets.${key}`) : name
+}

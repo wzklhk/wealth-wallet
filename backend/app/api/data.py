@@ -9,23 +9,29 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import select
 
 from ..maintenance import backup, sqlite_path
-from ..models import Ledger, Membership
+from ..models import Account, Ledger, Membership
 from ..security import Admin, DB, Viewer, ledger_access
-from ..services.workbooks import export_entries, import_entries, uploaded_rows, xlsx_bytes
+from ..services.workbooks import export_entries, import_entries, uploaded_rows, workbook_definitions, xlsx_bytes
 
 router = APIRouter(tags=["Import, export and backup"])
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get("/imports/template")
-def template(user: Viewer):
-    return Response(xlsx_bytes({}), media_type=XLSX,
+def template(db: DB, user: Viewer, ledger_id: Annotated[int | None, Query(gt=0)] = None):
+    data = {}
+    if ledger_id is not None:
+        selected = ledger_access(db, user, ledger_id)
+        accounts = db.scalars(select(Account).where(Account.ledger_id == ledger_id).order_by(Account.id))
+        data = workbook_definitions([selected], accounts)
+    return Response(xlsx_bytes(data, language=user.language), media_type=XLSX,
                     headers={"Content-Disposition": 'attachment; filename="wealth-wallet-template.xlsx"'})
 
 
 @router.post("/imports")
 def import_data(db: DB, user: Viewer, file: Annotated[UploadFile, File()],
-                preview: Annotated[bool, Form()] = True, mapping: Annotated[str, Form()] = "{}"):
+                preview: Annotated[bool, Form()] = True, mapping: Annotated[str, Form()] = "{}",
+                ledger_id: Annotated[int | None, Form(gt=0)] = None):
     body = file.file.read(5_000_001)
     if len(body) > 5_000_000:
         raise HTTPException(413, "Upload exceeds 5 MB")
@@ -38,7 +44,7 @@ def import_data(db: DB, user: Viewer, file: Annotated[UploadFile, File()],
     rows = uploaded_rows(body, file.filename or "", columns)
     if not rows:
         raise HTTPException(422, "No import rows found")
-    return import_entries(db, user, rows, preview=preview)
+    return import_entries(db, user, rows, preview=preview, ledger_id=ledger_id)
 
 
 @router.get("/exports/{format}")
@@ -53,7 +59,7 @@ def export_data(format: str, db: DB, user: Viewer, ledger_id: Annotated[list[int
     data = export_entries(db, user, ledgers)
     headers = {"Content-Disposition": f'attachment; filename="wealth-wallet-{date.today()}.{format}"'}
     if format == "xlsx":
-        return Response(xlsx_bytes(data, include_reports=True), media_type=XLSX, headers=headers)
+        return Response(xlsx_bytes(data, include_reports=True, language=user.language), media_type=XLSX, headers=headers)
     return JSONResponse(jsonable_encoder(data), headers=headers)
 
 

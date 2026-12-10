@@ -1,4 +1,4 @@
-import { i18n } from './i18n'
+import { i18n, importSheetLabel } from './i18n'
 
 // The API returns English detail strings to existing clients. Translate known details at the UI boundary.
 const chineseDetails: Record<string, string> = {
@@ -6,6 +6,7 @@ const chineseDetails: Record<string, string> = {
   'Account opening date cannot be in the future': '开户日期不能晚于今天',
   'Active user not found': '找不到该已启用用户',
   'Ambiguous account name and balance type': '账户名称和资产负债属性无法唯一匹配',
+  'Ambiguous account name in the selected ledger': '所选账本中有多个同名账户',
   'Ambiguous ledger name and type': '有多个账本的名称和类型相同',
   'An active system administrator is required': '必须保留至少一位已启用的系统管理员',
   'Archived account': '账户已归档',
@@ -18,7 +19,8 @@ const chineseDetails: Record<string, string> = {
   'Choose a valid historical range of up to five years': '请选择不超过五年的有效历史区间',
   'Choose a reference rate date up to today': '请选择今天或更早的汇率日期',
   'Choose a valuation date up to today': '请选择今天或更早的统计日期',
-  'Choose an .xlsx workbook or an exchange-rate .csv': '请选择 .xlsx 工作簿或汇率 .csv 文件',
+  'Choose a ledger for the snapshot table': '请选择要导入余额快照的账本',
+  'Choose an .xlsx workbook or a .csv file': '请选择 .xlsx 工作簿或 .csv 文件',
   'Choose two different currencies': '请选择两种不同的币种',
   'Configure a random SETUP_TOKEN of at least 32 characters': '请配置至少 32 个字符的随机 SETUP_TOKEN',
   'Confirm a correction to the current quote. Historical reports may change.': '请确认修正当前汇率。历史报表可能会变化。',
@@ -78,22 +80,30 @@ const chineseDetails: Record<string, string> = {
 const detailPatterns: Array<[RegExp, string]> = [
   [/^Amount exceeds ([A-Z]{3}) precision or storage range$/, '金额超出 $1 的精度或存储范围'],
   [/^Provide the referenced (\w+) in its definition sheet$/, '请在对应的定义工作表中提供引用的 $1'],
-  [/^(.+): field mapping contains unknown canonical fields$/, '$1 中的字段映射包含未知的模板字段'],
-  [/^(.+): one header cannot map to two fields$/, '$1 中的同一列标题不能映射到两个字段'],
-  [/^(.+): duplicate column (.+)$/, '$1 中存在重复列 $2'],
-  [/^(.+): missing columns (.+)$/, '$1 缺少列 $2'],
-  [/^(.+): maximum 5000 rows$/, '$1 最多支持 5000 行'],
-  [/^(.+): too many columns$/, '$1 的列数超出限制'],
-  [/^(.+): use values instead of formulas or error cells$/, '请在 $1 中填写值，避免使用公式或错误单元格'],
+  [/^(.+): field mapping contains unknown canonical fields$/, '$1中的字段映射包含未知的模板字段'],
+  [/^(.+): one header cannot map to two fields$/, '$1中的同一列标题映射到了两个字段'],
+  [/^(.+): duplicate column (.+)$/, '$1中存在重复列 $2'],
+  [/^(.+): duplicate account columns$/, '$1中存在重复的账户列'],
+  [/^(.+): every balance column needs an account name$/, '$1中的每个余额列都需要账户名称'],
+  [/^(.+): account column (.+) is missing from Accounts$/, '$1中的账户列 $2 未在「账户」工作表中定义'],
+  [/^(.+): row (\d+) has a balance without an account column$/, '$1 第 $2 行存在没有对应账户列的余额'],
+  [/^(.+): invalid date on row (\d+)$/, '$1 第 $2 行的日期无效'],
+  [/^(.+): duplicate date on row (\d+)$/, '$1 第 $2 行的日期重复'],
+  [/^(.+): missing columns (.+)$/, '$1缺少列 $2'],
+  [/^(.+): maximum 5000 rows$/, '$1最多支持 5000 行'],
+  [/^(.+): maximum 5000 balances$/, '$1每次最多导入 5000 条余额'],
+  [/^(.+): too many columns$/, '$1的列数超出限制'],
+  [/^(.+): use values instead of formulas or error cells$/, '请在「$1」中填写值，避免使用公式或错误单元格'],
 ]
 
 export function translateApiDetail(detail: string) {
   if (i18n.global.locale.value !== 'zh-CN') return detail
   if (Object.hasOwn(chineseDetails, detail)) return chineseDetails[detail]
+  const localized = detail.replace(/^[^:]+(?=: )/, prefix => importSheetLabel(prefix))
   for (const [pattern, message] of detailPatterns) {
-    if (pattern.test(detail)) return detail.replace(pattern, message)
+    if (pattern.test(localized)) return localized.replace(pattern, message)
   }
-  return detail
+  return localized
 }
 
 const validationPatterns: Array<[RegExp, string]> = [

@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, reactive, ref, watch } from 'vue'
-import { ArrowDownUp, DatabaseBackup, Download, Pencil, Plus, Upload } from 'lucide-vue-next'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { ArrowDownUp, DatabaseBackup, Download, FolderOpen, Pencil, Plus, Upload } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
 import { api, download, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import { translateImportError } from '../api-errors'
 import { formatDate, localDate } from '../format'
-import { defaultLanguage, languageNames } from '../i18n'
+import { defaultLanguage, importSheetLabel, languageNames } from '../i18n'
 import { useWallet } from '../store'
 import type { Rate, User } from '../types'
 
 interface ImportResult {
   preview: boolean; saved: boolean; counts: Record<string,{created:number; existing:number}>
-  errors: Array<{sheet:string; row:number; message:string}>
+  errors: Array<{sheet:string; row:number; column?:string; message:string}>
 }
 const { t } = useI18n()
 const wallet = useWallet()
@@ -24,7 +24,8 @@ const tabs = computed(() => [
   ['data',t('settings.importExport')],['backup',t('settings.backup')],
   ...(wallet.user?.is_admin ? [['users',t('settings.users')]] : []),
 ])
-const error = ref('')
+const error = shallowRef<unknown>()
+const errorText = computed(() => error.value === undefined ? '' : errorMessage(error.value))
 const busy = ref(false)
 const profile = reactive({display_name:wallet.user!.display_name,base_currency:wallet.user!.base_currency,language:wallet.user!.language})
 watch(() => wallet.language, value => { profile.language = value })
@@ -42,7 +43,10 @@ let rateFormVersion = 0
 const rate = reactive({base_currency:'USD',quote_currency:'CNY',rate:'',rate_date:localDate(),source:''})
 const currencyName = (code: string) => wallet.currencyNames[code]?.[wallet.language] ?? code
 const file = ref<File>()
+const fileInput = ref<HTMLInputElement>()
 const mapping = ref('{}')
+const importLedgerId = ref<number>()
+const writableLedgers = computed(() => wallet.ledgers.filter(row => row.role !== 'VIEWER'))
 const result = ref<ImportResult>()
 const users = ref<User[]>([])
 const userDialog = ref(false)
@@ -50,10 +54,10 @@ const newUser = reactive({username:'',password:'',display_name:'',base_currency:
 const exportIds = ref<number[]>([])
 
 function invalidate() { result.value = undefined }
-watch(mapping,invalidate)
+watch([mapping,importLedgerId],invalidate)
 async function run(action: () => Promise<void>) {
-  error.value = ''; busy.value = true
-  try { await action() } catch (err) { error.value = errorMessage(err) }
+  error.value = undefined; busy.value = true
+  try { await action() } catch (err) { error.value = err }
   finally { busy.value = false }
 }
 function saveProfile() {
@@ -74,7 +78,7 @@ async function loadRates() {
 }
 async function loadUsers() { users.value = (await api.get<User[]>('/users')).data }
 watch(tab,value => {
-  error.value = ''
+  error.value = undefined
   if (value === 'rates') run(loadRates)
   if (value === 'users') run(loadUsers)
 })
@@ -82,7 +86,7 @@ watch([rateDay,rateCurrency],() => { if (rateOffset.value) rateOffset.value = 0;
 watch(rateOffset,() => run(loadRates))
 function openRate(row?: Rate) {
   rateFormVersion += 1
-  error.value = ''; correction.value = row
+  error.value = undefined; correction.value = row
   Object.assign(rate,{base_currency:row?.base_currency || 'USD',quote_currency:row?.quote_currency || wallet.user!.base_currency,
     rate:row?.rate || '',rate_date:row?.rate_date || localDate(),source:row?.source || ''})
   rateDialog.value = true
@@ -92,14 +96,14 @@ function swapRateCurrencies() {
   rate.base_currency = rate.quote_currency
   rate.quote_currency = base
   rate.rate = ''
-  error.value = ''
+  error.value = undefined
 }
 async function fetchRate() {
   if (rateBusy.value || correction.value || rate.base_currency === rate.quote_currency || !rate.rate_date) return
   const version = rateFormVersion
   const { base_currency, quote_currency, rate_date } = rate
   fetchingRate.value = true
-  error.value = ''
+  error.value = undefined
   try {
     const { data } = await api.get<Pick<Rate, 'rate' | 'rate_date' | 'source'>>('/exchange-rates/quote', {
       params: { base_currency, quote_currency, day: rate_date },
@@ -110,7 +114,7 @@ async function fetchRate() {
       ElMessage.info(t('settings.fetchedRateDate', { date: formatDate(data.rate_date, wallet.language) }))
     }
   } catch (err) {
-    if (rateDialog.value && version === rateFormVersion) error.value = errorMessage(err)
+    if (rateDialog.value && version === rateFormVersion) error.value = err
   } finally {
     fetchingRate.value = false
   }
@@ -127,13 +131,22 @@ async function saveRate() {
   })
 }
 function selectFile(event: Event) {
-  file.value = (event.target as HTMLInputElement).files?.[0]
+  const input = event.currentTarget as HTMLInputElement
+  const selected = input.files?.[0]
+  if (!selected) return
+  file.value = selected
+  input.value = ''
   invalidate()
+}
+function downloadTemplate() {
+  const target = importLedgerId.value ? `?ledger_id=${importLedgerId.value}` : ''
+  return run(() => download(`/imports/template${target}`,'wealth-wallet-template.xlsx'))
 }
 function importFile(preview: boolean) {
   if (!file.value) return
   const form = new FormData()
   form.set('file',file.value); form.set('preview',String(preview)); form.set('mapping',mapping.value)
+  if (importLedgerId.value) form.set('ledger_id',String(importLedgerId.value))
   return run(async () => {
     result.value = (await api.post<ImportResult>('/imports',form)).data
     if (result.value.saved) {
@@ -165,7 +178,7 @@ function setActive(user: User) {
 <template>
   <div class="page-heading"><div><h1>{{ t('common.settings') }}</h1><p>{{ t('settings.description') }}</p></div></div>
   <div class="tabs"><button v-for="[value,title] in tabs" :key="value" :class="{active:tab === value}" @click="tab = value">{{ title }}</button></div>
-  <p v-if="error && !rateDialog && !userDialog" class="notice error" role="alert">{{ error }}</p>
+  <p v-if="errorText && !rateDialog && !userDialog" class="notice error" role="alert">{{ errorText }}</p>
 
   <div v-if="tab === 'profile'" class="settings-grid">
     <article class="panel"><div class="panel-heading"><h2>{{ t('settings.profile') }}</h2></div><form class="data-form panel-form" @submit.prevent="saveProfile">
@@ -194,12 +207,26 @@ function setActive(user: User) {
   <div v-else-if="tab === 'data'" class="settings-grid">
     <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.importData') }}</h2><p>{{ t('settings.importDescription') }}</p></div></div>
     <div class="data-form panel-form">
-      <button class="button secondary form-submit" :disabled="busy" @click="run(() => download('/imports/template','wealth-wallet-template.xlsx'))"><Download :size="16" />{{ t('settings.downloadTemplate') }}</button>
-      <label>{{ t('settings.file') }}<input type="file" accept=".xlsx,.csv" :disabled="busy" @change="selectFile" /></label>
+      <div class="import-file" role="group" aria-labelledby="import-file-label">
+        <span id="import-file-label" class="import-file-label">{{ t('settings.file') }}</span>
+        <input ref="fileInput" type="file" accept=".xlsx,.csv" :disabled="busy" hidden @change="selectFile" />
+        <div class="inline-actions">
+          <button type="button" class="button secondary" :disabled="busy" aria-describedby="import-file-name" @click="fileInput?.click()">
+            <FolderOpen :size="16" aria-hidden="true" />{{ t('settings.chooseFile') }}
+          </button>
+          <span id="import-file-name" class="import-file-name muted" role="status" :title="file?.name">{{ file?.name ?? t('settings.noFileSelected') }}</span>
+        </div>
+      </div>
+      <label>{{ t('settings.snapshotImportLedger') }}
+        <el-select v-model="importLedgerId" :disabled="busy" clearable :aria-label="t('settings.snapshotImportLedger')" :placeholder="t('settings.chooseSnapshotLedger')">
+          <el-option v-for="row in writableLedgers" :key="row.id" :label="row.name" :value="row.id" />
+        </el-select>
+      </label>
+      <button class="button secondary form-submit" :disabled="busy" @click="downloadTemplate"><Download :size="16" />{{ t('settings.downloadTemplate') }}</button>
       <details><summary>{{ t('settings.fieldMapping') }}</summary><label class="mapping-label">{{ t('settings.mappingDescription') }}<textarea v-model="mapping" :disabled="busy" placeholder='{"Ledgers":{"name":"Ledger name"}}'></textarea></label></details>
       <div class="inline-actions"><button class="button secondary" :disabled="!file || busy" @click="importFile(true)"><Upload :size="16" />{{ t('settings.previewImport') }}</button><button class="button primary" :disabled="busy || !result?.preview || !!result.errors.length" @click="importFile(false)">{{ t('settings.saveImport') }}</button></div>
-      <div v-if="result" class="import-result"><strong>{{ result.saved ? t('settings.importSaved') : t('settings.importValidation') }}</strong><ul><li v-for="(count,name) in result.counts" :key="name">{{ name }} · {{ t('settings.importCount', count) }}</li></ul>
-      <ul v-if="result.errors.length" class="danger"><li v-for="(item,index) in result.errors" :key="index">{{ t('settings.importRow', { ...item, message: translateImportError(item.message) }) }}</li></ul></div>
+      <div v-if="result" class="import-result"><strong>{{ result.saved ? t('settings.importSaved') : t('settings.importValidation') }}</strong><ul><li v-for="(count,name) in result.counts" :key="name">{{ importSheetLabel(name) }} · {{ t('settings.importCount', count) }}</li></ul>
+      <ul v-if="result.errors.length" class="danger"><li v-for="(item,index) in result.errors" :key="index">{{ t(item.column ? 'settings.importCell' : 'settings.importRow', { ...item, sheet: importSheetLabel(item.sheet), message: translateImportError(item.message) }) }}</li></ul></div>
     </div></article>
     <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.exportLedgers') }}</h2><p>{{ t('settings.exportDescription') }}</p></div></div><div class="data-form panel-form">
       <el-select v-model="exportIds" multiple collapse-tags :placeholder="t('settings.allAccessibleLedgers')" :aria-label="t('settings.exportLedgers')"><el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" /></el-select>
@@ -218,7 +245,7 @@ function setActive(user: User) {
   </article>
 
   <article v-else class="panel">
-    <div class="panel-heading"><h2>{{ t('settings.workspaceUsers') }}</h2><button class="button primary compact" @click="error = ''; userDialog = true"><Plus :size="17" />{{ t('settings.addUser') }}</button></div>
+    <div class="panel-heading"><h2>{{ t('settings.workspaceUsers') }}</h2><button class="button primary compact" @click="error = undefined; userDialog = true"><Plus :size="17" />{{ t('settings.addUser') }}</button></div>
     <div class="table-wrap"><table><thead><tr><th>{{ t('common.name') }}</th><th>{{ t('common.username') }}</th><th>{{ t('settings.status') }}</th><th>{{ t('common.actions') }}</th></tr></thead><tbody>
       <tr v-for="row in users" :key="row.id"><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.is_active ? t('settings.active') : t('common.disabled') }}</td><td><button v-if="row.id !== wallet.user?.id" class="button subtle compact" :disabled="busy" @click="setActive(row)">{{ row.is_active ? t('settings.disable') : t('settings.enable') }}</button></td></tr>
     </tbody></table></div>
@@ -254,7 +281,7 @@ function setActive(user: User) {
         <label>{{ t('common.date') }}<input v-model="rate.rate_date" type="date" :disabled="rateBusy || !!correction" required /></label>
         <label>{{ t('settings.sourceOrCorrectionReason') }}<input v-model.trim="rate.source" maxlength="120" :disabled="rateBusy" required /></label>
       </div>
-      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <p v-if="errorText" class="notice error" role="alert">{{ errorText }}</p>
       <div class="inline-actions">
         <button v-if="!correction" type="button" class="button secondary" :aria-busy="fetchingRate"
           :disabled="rateBusy || !rate.rate_date || rate.base_currency === rate.quote_currency" @click="fetchRate">
@@ -270,7 +297,7 @@ function setActive(user: User) {
       <label>{{ t('common.displayName') }}<input v-model.trim="newUser.display_name" maxlength="120" required /></label>
       <label>{{ t('common.password') }}<input v-model="newUser.password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required /></label>
       <div class="form-grid"><label>{{ t('settings.userBaseCurrency') }}<CurrencySelect v-model="newUser.base_currency" :label="t('settings.userBaseCurrency')" /></label><label>{{ t('common.language') }}<select v-model="newUser.language"><option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option></select></label></div>
-      <p v-if="error" class="notice error" role="alert">{{ error }}</p><button class="button primary form-submit" :disabled="busy">{{ t('settings.createUser') }}</button>
+      <p v-if="errorText" class="notice error" role="alert">{{ errorText }}</p><button class="button primary form-submit" :disabled="busy">{{ t('settings.createUser') }}</button>
     </form>
   </el-dialog>
 </template>

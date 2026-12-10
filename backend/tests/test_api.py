@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -346,12 +346,14 @@ def test_monthly_summary_excludes_only_contained_records(admin):
 
 
 def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
+    call(admin, "PATCH", "/users/me/language", status=204, json={"language": "zh-CN"})
     day = date.today()
     content = {
         "Ledgers": [{"ledger_key": "l", "name": "=Literal Ledger"}],
         "Accounts": [{"ledger_key": "l", "account_key": "a", "name": "Cash"}],
         "Account Snapshots": [
-            {"account_key": "a", "snapshot_date": day, "balance": "120.05", "currency": "USD"},
+            {"account_key": "a", "snapshot_date": day, "balance": "120.05", "currency": "USD",
+             "notes": "Checked\nReconciled"},
             {"account_key": "a", "snapshot_date": day - timedelta(days=1), "balance": "135", "currency": "JPY"},
         ],
     }
@@ -371,16 +373,25 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     assert upload(content, "false")["counts"]["Account Snapshots"]["existing"] == 2
     snapshots = call(admin, "GET", "/snapshots").json()
     assert [(row["currency"], row["balance"]) for row in snapshots] == [("USD", "120.05"), ("JPY", "135")]
+    assert snapshots[0]["notes"] == "Checked\nReconciled"
     result = call(admin, "GET", "/exports/xlsx")
     workbook = load_workbook(BytesIO(result.content), data_only=False)
     literal = workbook["Ledgers"]["B2"]
     assert literal.value == "=Literal Ledger" and literal.data_type == "s"
     assert len(workbook.sheetnames) == 8
-    assert "currency" not in [cell.value for cell in workbook["Accounts"][1]]
+    assert "币种" not in [cell.value for cell in workbook["Accounts"][1]]
     snapshot_rows = list(workbook["Account Snapshots"].values)
-    currency = snapshot_rows[0].index("currency")
-    assert [row[currency] for row in snapshot_rows[1:]] == ["JPY", "USD"]
-    assert load_workbook(BytesIO(call(admin, "GET", "/imports/template").content)).sheetnames == workbook.sheetnames[:5]
+    assert snapshot_rows == [
+        ("时间", "Cash"),
+        (datetime.fromordinal(day.toordinal() - 1), "135 JPY"),
+        (datetime.fromordinal(day.toordinal()), "120.05 USD\nChecked\nReconciled"),
+    ]
+    template_bytes = call(admin, "GET", "/imports/template").content
+    template = load_workbook(BytesIO(template_bytes))
+    assert template.sheetnames == workbook.sheetnames[:5]
+    assert list(template["Account Snapshots"].values) == [("时间",)]
+    reimport = call(admin, "POST", "/imports", files={"file": ("export.xlsx", result.content)}).json()
+    assert not reimport["errors"] and reimport["counts"]["Account Snapshots"]["existing"] == 2
     export = call(admin, "GET", "/exports/json").json()
     assert "currency" not in export["Accounts"][0]
     assert [row["currency"] for row in export["Account Snapshots"]] == ["JPY", "USD"]
@@ -393,26 +404,151 @@ def test_import_legacy_workbook_uses_account_currency(admin):
     for name, rows in {
         "Ledgers": [("ledger_key", "name"), ("l", "Legacy")],
         "Accounts": [("account_key", "ledger_key", "name", "currency"), ("a", "l", "Cash", "JPY")],
-        "Account Snapshots": [("account_key", "snapshot_date", "balance"), ("a", day, "120")],
+        "Account Snapshots": [("date", "account_key", "balance"), (day, "a", "120")],
     }.items():
         sheet = book.create_sheet(name)
         for row in rows:
             sheet.append(row)
     content = BytesIO()
     book.save(content)
-    imported = call(admin, "POST", "/imports", data={"preview": "false"},
+    imported = call(admin, "POST", "/imports", data={"preview": "false", "mapping": '{"Account Snapshots":{"snapshot_date":"date"}}'},
                     files={"file": ("legacy.xlsx", content.getvalue())}).json()
     assert imported["saved"], imported["errors"]
     assert call(admin, "GET", "/snapshots").json()[0]["currency"] == "JPY"
 
 
 def test_csv_rate_field_mapping(admin):
-    payload = b"From,To,Price,Day,Provider\nUSD,CNY,7.125,2025-01-31,Test\n"
+    payload = b"Date,From,To,Price,Provider\n2025-01-31,USD,CNY,7.125,Test\n"
     response = call(admin, "POST", "/imports",
                     files={"file": ("rates.csv", payload)},
-                    data={"preview": "false", "mapping": '{"Exchange Rates":{"base_currency":"From","quote_currency":"To","rate":"Price","rate_date":"Day","source":"Provider"}}'})
+                    data={"preview": "false", "mapping": '{"Exchange Rates":{"base_currency":"From","quote_currency":"To","rate":"Price","rate_date":"Date","source":"Provider"}}'})
     assert response.json()["saved"]
     assert call(admin, "GET", "/exchange-rates").json()[0]["rate"] == "7.125"
+
+
+def test_csv_rate_headers_allow_localized_and_explicit_mappings(admin):
+    payload = "Source,报价币种,Rate,汇率日期,source\nUSD,CNY,7.125,2025-01-31,Test\n".encode("utf-8-sig")
+    files = {"file": ("rates.csv", payload)}
+    imported = call(admin, "POST", "/imports", files=files,
+                    data={"mapping": '{"Exchange Rates":{"base_currency":"Source"}}', "preview": "false"}).json()
+    assert imported["saved"] and imported["counts"]["Exchange Rates"]["created"] == 1
+
+    duplicate = "基础币种,报价币种,Rate,汇率,汇率日期,来源\nUSD,CNY,7.125,7.25,2025-01-31,Test\n".encode()
+    rejected = call(admin, "POST", "/imports", status=422, files={"file": ("rates.csv", duplicate)}).json()
+    assert "duplicate column" in rejected["detail"]
+
+
+def test_snapshot_csv_permissions_preview_rollback_and_import(app, admin):
+    target = ledger(admin)
+    existing = account(admin, target, "存款")
+    user(admin)
+    payload = "时间,存款,现金,备用账户\r\n2024/1/9,0,12.35,\r\n2024/1/10,,15,\r\n".encode("gb18030")
+
+    def upload(client, content=payload, *, preview=False, status=200):
+        return call(client, "POST", "/imports", status=status, files={"file": ("bill.csv", content)},
+                    data={"ledger_id": target, "preview": str(preview).lower()}).json()
+
+    with TestClient(app, headers=HEADERS) as another:
+        sign_in(another, "member")
+        upload(another, status=404)
+        call(another, "GET", "/imports/template", status=404, params={"ledger_id": target})
+        member(admin, target, "VIEWER")
+        upload(another, status=403)
+        member(admin, target, "EDITOR")
+        preview = upload(another, preview=True)
+        assert not preview["saved"] and not preview["errors"]
+        assert preview["counts"]["Account Snapshots"]["created"] == 3
+        assert preview["counts"]["Accounts"] == {"created": 1, "existing": 1}
+        repeated_date = payload.replace(b"2024/1/10", b"2024-01-09")
+        assert "duplicate date" in upload(another, repeated_date, status=422)["detail"]
+        invalid = payload.replace(b"15,", b"15.001,")
+        failure = upload(another, invalid)
+        assert not failure["saved"] and failure["errors"][0]["column"] == "现金"
+        assert not call(admin, "GET", "/snapshots").json()
+        assert [row["id"] for row in call(admin, "GET", "/accounts").json()] == [existing]
+        assert upload(another)["saved"]
+        assert upload(another)["counts"]["Account Snapshots"]["existing"] == 3
+
+    accounts = call(admin, "GET", "/accounts").json()
+    assert {row["name"] for row in accounts} == {"存款", "现金"}
+    snapshots = call(admin, "GET", "/snapshots").json()
+    assert {row["currency"] for row in snapshots} == {"CNY"}
+    assert [row["balance"] for row in snapshots if row["account_id"] == existing] == ["0.00"]
+    assert {row["balance"] for row in snapshots if row["account_id"] != existing} == {"12.35", "15.00"}
+
+
+def test_snapshot_xlsx_keeps_same_names_in_distinct_accounts(admin):
+    call(admin, "PATCH", "/users/me/language", status=204, json={"language": "zh-CN"})
+    target = ledger(admin)
+    asset = account(admin, target, "=Cash")
+    liability = account(admin, target, "=Cash", balance_type="LIABILITY")
+    day = date(2025, 1, 9)
+    call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(asset, "0", day), snapshot(liability, "10.25", day + timedelta(days=1)),
+    ]})
+    data = call(admin, "GET", "/exports/xlsx").content
+    sheet = load_workbook(BytesIO(data))["Account Snapshots"]
+    assert [cell.value for cell in sheet[1]] == ["时间", f"=Cash [A{asset}]", f"=Cash [A{liability}]"]
+    assert all(cell.data_type == "s" for cell in sheet[1])
+    assert [(row[1], row[2]) for row in list(sheet.values)[1:]] == [("0.00", None), (None, "10.25")]
+    parsed = call(admin, "POST", "/imports", files={"file": ("export.xlsx", data)}).json()
+    assert not parsed["errors"] and parsed["counts"]["Account Snapshots"]["existing"] == 2
+    template_data = call(admin, "GET", "/imports/template", params={"ledger_id": target}).content
+    template = load_workbook(BytesIO(template_data))
+    assert list(template["Account Snapshots"].values) == [tuple(cell.value for cell in sheet[1])]
+    template["Account Snapshots"].append(["2025/1/11", "24", None])
+    filled = BytesIO()
+    template.save(filled)
+    parsed = call(admin, "POST", "/imports", files={"file": ("template.xlsx", filled.getvalue())}).json()
+    assert not parsed["errors"] and parsed["counts"]["Account Snapshots"]["created"] == 1
+
+
+def test_workbook_headers_follow_language_and_import_in_either_locale(admin):
+    target = ledger(admin)
+    cash = account(admin, target, "现金")
+    today = date.today()
+    call(admin, "POST", "/snapshots/batch", json={"items": [snapshot(cash, "12", today)]})
+    quote(admin, "USD", "CNY", "7.125", today)
+    call(admin, "POST", "/financial-records", status=201, json={
+        "ledger_id": target, "account_id": cash, "record_type": "INCOME", "granularity": "TRANSACTION",
+        "record_date": str(today), "amount": "50", "currency": "CNY",
+    })
+    expected = {
+        "Ledgers": ("账本键", "Ledger Key"),
+        "Accounts": ("账户键", "Account Key"),
+        "Account Snapshots": ("时间", "Date"),
+        "Exchange Rates": ("基础币种", "Base Currency"),
+        "Financial Records": ("账本键", "Ledger Key"),
+        "Monthly Summary": ("日期", "Date"),
+        "Balance Sheet": ("账本 ID", "Ledger ID"),
+        "Net Worth History": ("日期", "Date"),
+    }
+
+    def download_workbook(endpoint, language_index):
+        result = call(admin, "GET", endpoint, params={"ledger_id": target})
+        book = load_workbook(BytesIO(result.content))
+        sheet_names = list(expected) if endpoint == "/exports/xlsx" else list(expected)[:5]
+        assert book.sheetnames == sheet_names
+        assert [book[sheet]["A1"].value for sheet in sheet_names] == [expected[sheet][language_index] for sheet in sheet_names]
+        assert book["Account Snapshots"]["B1"].value == "现金"
+        return result.content
+
+    call(admin, "PATCH", "/users/me/language", status=204, json={"language": "en"})
+    download_workbook("/imports/template", 1)
+    english_export = download_workbook("/exports/xlsx", 1)
+
+    call(admin, "PATCH", "/users/me/language", status=204, json={"language": "zh-CN"})
+    download_workbook("/imports/template", 0)
+    chinese_export = download_workbook("/exports/xlsx", 0)
+
+    def check_reimport(content):
+        result = call(admin, "POST", "/imports", files={"file": ("export.xlsx", content)}).json()
+        assert not result["errors"]
+        assert all(count == {"created": 0, "existing": 1} for count in result["counts"].values())
+
+    check_reimport(english_export)
+    call(admin, "PATCH", "/users/me/language", status=204, json={"language": "en"})
+    check_reimport(chinese_export)
 
 
 def test_current_month_records_and_voiding(app, admin):

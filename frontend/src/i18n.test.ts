@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, errorMessage } from './api'
 import { translateImportError } from './api-errors'
-import { enumLabel, i18n, supportedLanguage } from './i18n'
+import { enumLabel, i18n, importSheetLabel, supportedLanguage } from './i18n'
 import en from './locales/en'
 import { useWallet } from './store'
 import type { User } from './types'
@@ -53,6 +53,23 @@ describe('translations', () => {
     i18n.global.locale.value = 'en'
     expect(errorMessage(error)).toBe('Invalid username or password')
     expect(translateImportError('name: Field required')).toBe('name: Field required')
+  })
+
+  it('localizes import sheet names in previews and validation errors', () => {
+    const names = ['Ledgers', 'Accounts', 'Account Snapshots', 'Exchange Rates', 'Financial Records']
+    const detail = 'Account Snapshots: account column Accounts is missing from Accounts'
+    const config = { headers: new AxiosHeaders() }
+    const response = { config, data: { detail }, status: 422, statusText: '', headers: {} }
+    const error = new AxiosError('Request failed', 'ERR_BAD_REQUEST', config, undefined, response)
+
+    expect(names.map(importSheetLabel)).toEqual(['账本', '账户', '余额快照', '汇率', '财务记录'])
+    expect(errorMessage(error)).toBe('余额快照中的账户列 Accounts 未在「账户」工作表中定义')
+    expect(translateImportError('Exchange Rates: missing columns rate')).toBe('汇率缺少列 rate')
+    expect(importSheetLabel('Custom Sheet')).toBe('Custom Sheet')
+
+    i18n.global.locale.value = 'en'
+    expect(names.map(importSheetLabel)).toEqual(names)
+    expect(errorMessage(error)).toBe(detail)
   })
 })
 
