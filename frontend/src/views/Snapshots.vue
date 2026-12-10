@@ -7,7 +7,6 @@ import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, localDate, money } from '../format'
-import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Account, Draft, LedgerTotals, Snapshot } from '../types'
 
@@ -43,7 +42,7 @@ const changed = computed(() => draft.value.filter(row => {
   return edit && edit.balance !== '' && (!row.current || edit.balance !== row.current.balance ||
     edit.currency !== row.current.currency || edit.notes !== row.current.notes)
 }))
-const valid = computed(() => changed.value.every(row => /^\d+(?:\.\d+)?$/.test(field(row).balance)))
+const valid = computed(() => changed.value.every(row => /^-?\d+(?:\.\d+)?$/.test(field(row).balance)))
 const items = computed(() => changed.value.map(row => ({
   account_id:row.id,snapshot_date:day.value,...field(row),
 })))
@@ -141,8 +140,8 @@ function edit(row: Snapshot) {
     <article v-for="group in groups" :key="group.id" class="panel">
       <div class="panel-heading"><div><h2>{{ group.name }}</h2><p>{{ t('common.accountCount', group.rows.length) }}</p></div></div>
       <div class="table-wrap"><table class="snapshot-table"><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('snapshots.previousBalance') }}</th><th>{{ t('snapshots.currentBalance') }}</th><th>{{ t('common.currency') }}</th><th>{{ t('snapshots.change') }}</th><th>{{ t('common.notes') }}</th></tr></thead>
-      <tbody><tr v-for="row in group.rows" :key="row.id"><td><strong>{{ row.name }}</strong><small>{{ enumLabel(row.balance_type) }}<span v-if="row.current"> · {{ t('snapshots.saved') }}</span></small></td><td>{{ fmt(row.previous?.balance,row.previous?.currency) }}<small v-if="row.previous">{{ row.previous.currency }} · {{ formatDate(row.previous.snapshot_date, wallet.language) }}</small><small v-else>{{ t('snapshots.noEarlierBalance') }}</small></td>
-        <td><input :id="'balance-' + row.id" :type="wallet.hidden ? 'password' : 'text'" inputmode="decimal" data-balance-input :aria-label="t('snapshots.balanceInput', { account: row.name })" :value="field(row).balance" placeholder="—" :disabled="busy" @input="update(row,'balance',($event.target as HTMLInputElement).value)" @keydown.enter.prevent="nextInput" /></td>
+      <tbody><tr v-for="row in group.rows" :key="row.id"><td><strong>{{ row.name }}</strong><small v-if="row.current">{{ t('snapshots.saved') }}</small></td><td>{{ fmt(row.previous?.balance,row.previous?.currency) }}<small v-if="row.previous">{{ row.previous.currency }} · {{ formatDate(row.previous.snapshot_date, wallet.language) }}</small><small v-else>{{ t('snapshots.noEarlierBalance') }}</small></td>
+        <td><input :id="'balance-' + row.id" :type="wallet.hidden ? 'password' : 'text'" data-balance-input :aria-label="t('snapshots.balanceInput', { account: row.name })" :value="field(row).balance" placeholder="—" :disabled="busy" @input="update(row,'balance',($event.target as HTMLInputElement).value)" @keydown.enter.prevent="nextInput" /></td>
         <td>
           <CurrencySelect :label="t('snapshots.currencyInput', { account: row.name })" compact
             :model-value="field(row).currency" :disabled="busy" @update:model-value="update(row,'currency',$event)" />

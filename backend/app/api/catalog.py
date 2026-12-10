@@ -165,8 +165,6 @@ def edit_account(account_id: int, item: AccountData, db: DB, user: Viewer):
     if row.is_archived:
         raise HTTPException(409, "Archived account")
     first = db.scalar(select(Snapshot).where(Snapshot.account_id == row.id).order_by(Snapshot.snapshot_date).limit(1))
-    if first and item.balance_type != row.balance_type:
-        raise HTTPException(409, "Balance type is locked after the first snapshot")
     if item.opened_on and (item.opened_on > date.today() or (first and item.opened_on > first.snapshot_date)):
         raise HTTPException(422, "Opening date must precede existing snapshots and cannot be in the future")
     for key, value in item.model_dump().items():

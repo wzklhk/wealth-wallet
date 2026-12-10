@@ -21,23 +21,23 @@ def seed(db: Session, password: str, language: str):
     user = create_user(db, NewUser(username="demo", display_name="Alex", password=password,
                                  base_currency="CNY", language=language), admin=True)
     samples = [
-        ("个人账本", "Personal", "#6453ed", "活期储蓄", "Savings", "银行存款", "Bank deposit", "CNY", "ASSET", 178450),
-        ("个人账本", "Personal", "#6453ed", "指数基金", "Index funds", "基金", "Funds", "CNY", "ASSET", 123200),
-        ("家庭账本", "Household", "#149384", "家庭储备金", "Household reserve", "银行存款", "Bank deposit", "CNY", "ASSET", 63650),
-        ("家庭账本", "Household", "#149384", "信用卡", "Credit card", "信用卡", "Credit card", "CNY", "LIABILITY", 4590),
-        ("海外账本", "International", "#bd7346", "美元储蓄", "USD savings", "银行存款", "Bank deposit", "USD", "ASSET", 19480),
+        ("个人账本", "Personal", "#6453ed", "活期储蓄", "Savings", "银行存款", "Bank deposit", "CNY", 178450),
+        ("个人账本", "Personal", "#6453ed", "指数基金", "Index funds", "基金", "Funds", "CNY", 123200),
+        ("家庭账本", "Household", "#149384", "家庭储备金", "Household reserve", "银行存款", "Bank deposit", "CNY", 63650),
+        ("家庭账本", "Household", "#149384", "信用卡", "Credit card", "信用卡", "Credit card", "CNY", -4590),
+        ("海外账本", "International", "#bd7346", "美元储蓄", "USD savings", "银行存款", "Bank deposit", "USD", 19480),
     ]
     today = date.today()
     periods = list(months((today - timedelta(days=152)).replace(day=1), today))
     ledgers = {}
-    for zh, en, color, name_zh, name_en, type_zh, type_en, currency, balance_type, amount in samples:
+    for zh, en, color, name_zh, name_en, type_zh, type_en, currency, amount in samples:
         name = zh if language == "zh-CN" else en
         if name not in ledgers:
             ledgers[name] = add_ledger(db, user, LedgerData(name=name, color=color, base_currency="CNY"))
         account = add_account(db, user, ledgers[name].id, AccountData(
             name=name_zh if language == "zh-CN" else name_en,
             type=type_zh if language == "zh-CN" else type_en,
-            balance_type=balance_type, opened_on=periods[0][0], is_investable=type_en == "Funds",
+            opened_on=periods[0][0], is_investable=type_en == "Funds",
         ))
         for index, (_, day) in enumerate(periods):
             value = Decimal(amount) * Decimal([80, 84, 82, 91, 93, 98, 100][index]) / 100

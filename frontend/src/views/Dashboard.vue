@@ -4,11 +4,12 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CalendarDays, ChevronDown, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
+import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, localDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
-import type { Account, Report } from '../types'
+import type { Account, HistoricalBalance, Report } from '../types'
 const Chart = defineAsyncComponent(() => import('../components/Chart.vue'))
 
 const props = defineProps<{ analytics?: boolean }>()
@@ -74,8 +75,10 @@ const pct = (value: string | null | undefined) => percentage(value, wallet.langu
 const history = computed(() => report.value?.history || [])
 const hasTrend = computed(() => {
   if (trend.value === 'cash') return history.value.some(point => point.recorded_income != null || point.recorded_expense != null)
-  return !!report.value?.accounts.some(row => row.snapshot_date) || history.value.some(point => Number(point.net_worth) !== 0 && point.net_worth != null)
+  return history.value.some(point => point.ledgers.length > 0)
 })
+const hasIncompleteHistory = computed(() => trend.value !== 'cash' &&
+  history.value.some(point => point.valued_account_count < point.account_count))
 const chartPalette = computed(() => wallet.dark ? {
   colors: ['#ebc477', '#83c8aa', '#df8c75', '#87bcd5', '#cd9ec2', '#c4c79a', '#a4a5ae'],
   text: '#bdb09e', line: '#3b342a', surface: '#1a1815', area: '#ebc47724',
@@ -87,29 +90,48 @@ const chartTooltip = computed(() => ({
   renderMode: 'richText' as const, backgroundColor: chartPalette.value.surface, borderColor: chartPalette.value.line,
   textStyle: { color: chartPalette.value.text }, valueFormatter: (amount: number | string) => fmt(String(amount)),
 }))
+function balanceSeries(name: string, key: BalanceKey, points: (HistoricalBalance | undefined)[]) {
+  return {
+    name, type: 'line', showSymbol: true, lineStyle: { width: 2.4 },
+    data: points.map(point => ({
+      value: Number(balanceTrendAmount(point, key)),
+      symbol: point?.[key] === null ? 'emptyCircle' : 'circle',
+      symbolSize: point?.[key] === null ? 9 : 6,
+    })),
+    tooltip: {
+      valueFormatter: (_amount: unknown, index: number) => {
+        const point = points[index]
+        const amount = fmt(balanceTrendAmount(point, key))
+        if (point?.[key] !== null) return amount
+        return t('dashboard.partialTrendValue', {
+          amount, valued: point.valued_account_count, total: point.account_count,
+        })
+      },
+    },
+  }
+}
 const trendOption = computed(() => {
   const { colors, text, line, area } = chartPalette.value
-  const keys = trend.value === 'cash'
-    ? [['recorded_income', t('dashboard.income')], ['recorded_expense', t('dashboard.recordedExpense')]]
-    : [['net_worth', t('common.netWorth')], ['assets', t('common.assets')], ['liabilities', t('common.liabilities')]]
+  const points = history.value
   const series = trend.value === 'ledgers'
-    ? [...new Map(history.value.flatMap(point => point.ledgers.map(item => [item.id, item.name] as const)))].map(([id, name]) =>
-      ({ name, type: 'line', smooth: false, showSymbol: true, data: history.value.map(point => {
-        const value = point.ledgers.find(item => item.id === id)?.net_worth
-        return value == null ? null : Number(value)
-      }) }))
-    : keys.map(([key, name], index) => ({ name, type: trend.value === 'cash' ? 'bar' : 'line',
-      showSymbol: true, connectNulls: false, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4 },
-      areaStyle: trend.value === 'balance' && index === 0 ? { color: area } : undefined,
-      data: history.value.map(point => {
-        const value = point[key as 'net_worth']
-        return value == null ? null : Number(value)
-      }) }))
+    ? [...new Map(points.flatMap(point => point.ledgers.map(item => [item.id, item.name] as const)))].map(([id, name]) =>
+      balanceSeries(name, 'net_worth', points.map(point => point.ledgers.find(item => item.id === id))))
+    : trend.value === 'cash'
+      ? ([
+        ['recorded_income', t('dashboard.income')], ['recorded_expense', t('dashboard.recordedExpense')],
+      ] as const).map(([key, name]) => ({
+        name, type: 'bar', data: points.map(point => point[key] === null ? null : Number(point[key])),
+      }))
+      : [
+        { ...balanceSeries(t('common.netWorth'), 'net_worth', points), areaStyle: { color: area } },
+        balanceSeries(t('common.assets'), 'assets', points),
+        balanceSeries(t('common.liabilities'), 'liabilities', points),
+      ]
   return {
     color: colors, legend: { bottom: 0, textStyle: { color: text }, itemWidth: 12, itemHeight: 8 },
     grid: { left: 9, right: 12, top: 22, bottom: 34, containLabel: true },
     tooltip: { ...chartTooltip.value, trigger: 'axis' },
-    xAxis: { type: 'category', data: history.value.map(item => formatDate(item.date, wallet.language, true)), axisLabel: { color: text }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
+    xAxis: { type: 'category', data: points.map(item => formatDate(item.date, wallet.language, true)), axisLabel: { color: text }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
     yAxis: { type: 'value', axisLabel: { color: text, formatter: (value: number) => new Intl.NumberFormat(wallet.language, { notation: 'compact', maximumFractionDigits: 1 }).format(value) }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
     series,
   }
@@ -178,7 +200,7 @@ function toggleLedger(id: number) {
         <article class="metric-card"><div class="metric-top"><span>{{ t('dashboard.totalLiabilities') }}</span><span class="metric-icon peach"><Layers3 :size="20" /></span></div><strong>{{ fmt(report.liabilities) }}</strong><small>{{ t('dashboard.asOf') }} · {{ formatDate(report.date, wallet.language) }}</small></article>
       </div>
       <div class="chart-grid">
-        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p></div>
+        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p><p v-if="hasTrend && hasIncompleteHistory && !wallet.hidden">{{ t('dashboard.incompleteTrend') }}</p></div>
           <select v-model="trend" class="filter-input" :aria-label="t('dashboard.chartView')"><option value="balance">{{ t('dashboard.balances') }}</option><option value="ledgers">{{ t('dashboard.byLedger') }}</option><option value="cash">{{ t('dashboard.cashFlow') }}</option></select></div>
           <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :label="t('dashboard.monthlyWealthHistory')" />
           <div v-else class="chart-empty"><component :is="wallet.hidden ? EyeOff : LineChart" :size="30" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noHistoryForThisViewYet') }}</p></div>
@@ -202,7 +224,7 @@ function toggleLedger(id: number) {
           </button>
           <div v-if="openLedgerIds.includes(ledger.id)" class="table-wrap nested-table">
             <table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('dashboard.originalBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('dashboard.snapshot') }}</th><th>{{ t('dashboard.rateSource') }}</th></tr></thead>
-              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink><small>{{ enumLabel(item.balance_type) }}</small></td><td>{{ fmt(item.original, item.currency) }}<small v-if="item.currency">{{ item.currency }}</small></td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
+              <tbody><tr v-for="item in ledger.accounts" :key="item.id"><td><RouterLink :to="{ path: '/analytics', query: { account: item.id } }">{{ item.name }}</RouterLink></td><td>{{ fmt(item.original, item.currency) }}<small v-if="item.currency">{{ item.currency }}</small></td><td>{{ fmt(item.converted) }}</td><td>{{ formatDate(item.snapshot_date, wallet.language) }}<small>{{ enumLabel(item.status) }}</small></td><td><template v-if="item.rate_path.length"><div v-for="rate in item.rate_path" :key="rate.id">{{ rate.base_currency }}/{{ rate.quote_currency }} · {{ wallet.hidden ? '••••' : rate.rate }}<small>{{ formatDate(rate.rate_date, wallet.language) }} · {{ rate.source }}</small></div></template><span v-else>{{ item.issue === 'MISSING_RATE' ? enumLabel(item.issue) : '—' }}</span></td></tr></tbody>
             </table>
           </div>
         </div>

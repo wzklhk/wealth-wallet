@@ -10,7 +10,7 @@ export interface Ledger extends LedgerFields {
   include_in_total: boolean; is_hidden: boolean; sort_order: number; updated_at: string
 }
 export interface AccountFields {
-  name: string; type: string; balance_type: 'ASSET' | 'LIABILITY'
+  name: string; type: string
   institution: string; description: string; icon: string; color: string; sort_order: number
   is_investable: boolean; opened_on: string | null
 }
@@ -26,19 +26,22 @@ export interface RateStep {
   id: number; rate_date: string; source: string; base_currency: string; quote_currency: string; rate: string; inverse: boolean
 }
 export interface Position {
-  id: number; ledger_id: number; name: string; currency: string | null; balance_type: string; type: string; institution: string
+  id: number; ledger_id: number; name: string; currency: string | null; type: string; institution: string
   original: string | null; converted: string | null; rate: string | null; rate_path: RateStep[]
   snapshot_date: string | null; status: string; issue: string | null
 }
 export interface Totals {
   assets: string | null; liabilities: string | null; net_worth: string | null; complete: boolean
-  investable_assets: string | null; known_assets: string; known_liabilities: string
+  investable_assets: string | null; known_assets: string; known_liabilities: string; known_net_worth: string
 }
 export interface LedgerTotals extends Totals { id: number; name: string; color: string; accounts: Position[]; is_hidden: boolean }
-export interface History {
-  date: string; assets: string | null; liabilities: string | null; net_worth: string | null
+export interface HistoricalBalance extends Omit<Totals, 'investable_assets'> {
+  account_count: number; valued_account_count: number
+}
+export interface History extends HistoricalBalance {
+  date: string
   recorded_income: string | null; recorded_expense: string | null
-  ledgers: Array<{id: number; name: string; net_worth: string | null}>
+  ledgers: Array<HistoricalBalance & {id: number; name: string}>
 }
 export interface Report extends Totals {
   date: string; currency: string; history: History[]; ledgers: LedgerTotals[]; accounts: Position[]

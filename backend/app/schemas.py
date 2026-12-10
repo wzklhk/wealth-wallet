@@ -27,7 +27,6 @@ Amount = Annotated[Decimal, Field(max_digits=19, decimal_places=6, allow_inf_nan
 Rate = Annotated[Decimal, Field(gt=0, max_digits=30, decimal_places=16, allow_inf_nan=False)]
 Role = Literal["OWNER", "EDITOR", "VIEWER"]
 Language = Literal["zh-CN", "en"]
-BalanceType = Literal["ASSET", "LIABILITY"]
 RecordType = Literal["INCOME", "EXPENSE", "INVESTMENT_GAIN", "INVESTMENT_LOSS",
                      "TRANSFER_IN", "TRANSFER_OUT", "ADJUSTMENT"]
 Color = Annotated[str, StringConstraints(pattern=r"^(#[0-9a-fA-F]{6})?$")]
@@ -92,7 +91,6 @@ class LedgerPreferences(Input):
 class AccountData(Input):
     name: Name
     type: ShortText = ""
-    balance_type: BalanceType = "ASSET"
     institution: ShortText = ""
     description: Description = ""
     icon: ShortText = ""
@@ -113,7 +111,7 @@ class Archive(Input):
 class SnapshotData(Input):
     account_id: int = Field(gt=0)
     snapshot_date: date
-    balance: Amount = Field(ge=0)
+    balance: Amount
     currency: Currency
     notes: Description = ""
 

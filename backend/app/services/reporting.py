@@ -71,29 +71,48 @@ def pick_ledgers(db: Session, user: User, ids: list[int] | None, ledger_type: st
 
 
 def totals(rows: list[dict], code: str) -> dict:
-    def side(balance_type: str):
-        items = [row for row in rows if row["balance_type"] == balance_type]
-        known = sum((Decimal(row["converted"]) for row in items if row["converted"] is not None), Decimal(0))
-        return known, all(row["converted"] is not None for row in items)
-
     def show(amount: Decimal):
         return decimal_text(quantize(amount, code))
 
     with localcontext() as arithmetic:
         arithmetic.prec = 384
-        assets, assets_ok = side("ASSET")
-        liabilities, liabilities_ok = side("LIABILITY")
-        investable = [row for row in rows if row["balance_type"] == "ASSET" and row["is_investable"]]
+        assets = liabilities = investable = Decimal(0)
+        assets_ok = liabilities_ok = investable_ok = True
+        for row in rows:
+            if row["original"] is None:
+                assets_ok = liabilities_ok = False
+                if row["is_investable"]:
+                    investable_ok = False
+                continue
+
+            original = Decimal(row["original"])
+            amount = row["converted"]
+            if original > 0:
+                if amount is None:
+                    assets_ok = False
+                    if row["is_investable"]:
+                        investable_ok = False
+                else:
+                    assets += Decimal(amount)
+                    if row["is_investable"]:
+                        investable += Decimal(amount)
+            elif original < 0:
+                if amount is None:
+                    liabilities_ok = False
+                else:
+                    liabilities -= Decimal(amount)
+
         valid = assets_ok and liabilities_ok
+        known_net_worth = show(assets - liabilities)
         return {
             "assets": show(assets) if assets_ok else None,
             "liabilities": show(liabilities) if liabilities_ok else None,
-            "net_worth": show(assets - liabilities) if valid else None,
+            "net_worth": known_net_worth if valid else None,
             "known_assets": show(assets),
             "known_liabilities": show(liabilities),
+            "known_net_worth": known_net_worth,
             "complete": valid,
-            "investable_assets": show(sum((Decimal(item["converted"]) for item in investable), Decimal(0)))
-            if all(item["converted"] is not None for item in investable) else None,
+            "investable_assets": show(investable) if investable_ok else None,
         }
 
 
@@ -120,7 +139,7 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
     all_rows: list = []
     for account, snapshot in db.execute(query.order_by(Account.sort_order, Account.id)):
         row = {"id": account.id, "ledger_id": account.ledger_id, "name": account.name,
-               "balance_type": account.balance_type, "currency": None, "type": account.type,
+               "currency": None, "type": account.type,
                "institution": account.institution, "is_investable": account.is_investable,
                "snapshot_date": None, "original": None, "converted": None, "rate": None, "rate_path": [],
                "status": "MISSING", "issue": "MISSING_SNAPSHOT"}
@@ -134,6 +153,8 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
                        issue="MISSING_RATE" if rate is None else None, rate_path=path)
             if rate is not None:
                 row.update(converted=decimal_text(converted(original, rate, code)), rate=decimal_text(rate))
+            elif not original:
+                row.update(converted=decimal_text(quantize(original, code)), issue=None)
         grouped[account.ledger_id].append(row)
         all_rows.append(row)
     return {
@@ -236,7 +257,7 @@ def months(start: date, end: date):
 
 def asset_allocations(report: dict) -> dict:
     ledgers = {item["id"]: item for item in report["ledgers"]}
-    assets = [row for row in report["accounts"] if row["balance_type"] == "ASSET"]
+    assets = [row for row in report["accounts"] if row["original"] is not None and Decimal(row["original"]) > 0]
     dimensions = {
         "ledger": lambda row: ledgers[row["ledger_id"]]["name"],
         "ledger_type": lambda row: ledgers[row["ledger_id"]]["type"],

@@ -56,12 +56,10 @@ class Membership(Base):
 
 class Account(Timestamped, Base):
     __tablename__ = "accounts"
-    __table_args__ = (CheckConstraint("balance_type IN ('ASSET', 'LIABILITY')"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id"), index=True)
     name: Mapped[str]
     type: Mapped[str]
-    balance_type: Mapped[str]
     institution: Mapped[str]
     description: Mapped[str]
     icon: Mapped[str]
@@ -75,10 +73,7 @@ class Account(Timestamped, Base):
 
 class Snapshot(Timestamped, Base):
     __tablename__ = "account_snapshots"
-    __table_args__ = (
-        UniqueConstraint("account_id", "snapshot_date"),
-        CheckConstraint("balance >= 0"),
-    )
+    __table_args__ = (UniqueConstraint("account_id", "snapshot_date"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     snapshot_date: Mapped[date]

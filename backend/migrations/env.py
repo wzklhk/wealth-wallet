@@ -11,9 +11,16 @@ if context.is_offline_mode():
         context.run_migrations()
 else:
     engine = build_engine(DATABASE_URL)
-    with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=Base.metadata,
-                          render_as_batch=engine.dialect.name == "sqlite")
-        with context.begin_transaction():
+    try:
+        with engine.begin() as connection:
+            sqlite = engine.dialect.name == "sqlite"
+            if sqlite:
+                # Batch migrations rebuild tables referenced by other tables.
+                connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+            context.configure(connection=connection, target_metadata=Base.metadata, render_as_batch=sqlite)
             context.run_migrations()
-    engine.dispose()
+            if sqlite and connection.exec_driver_sql("PRAGMA foreign_key_check").first():
+                raise RuntimeError("Migration left invalid foreign key references")
+    finally:
+        engine.dispose()

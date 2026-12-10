@@ -1,6 +1,6 @@
 import csv
 import io
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from itertools import chain
 from unicodedata import east_asian_width
@@ -41,7 +41,7 @@ REQUIRED = {
 REPORTS = {
     "Monthly Summary": ("date", "currency", "recorded_income", "recorded_expense", "recorded_investment_pl",
                         "recorded_savings", "savings_rate"),
-    "Balance Sheet": ("ledger_id", "name", "balance_type", "currency", "original", "rate", "converted",
+    "Balance Sheet": ("ledger_id", "name", "currency", "original", "rate", "converted",
                       "snapshot_date", "status", "issue"),
     "Net Worth History": ("date", "currency", "assets", "liabilities", "net_worth", "complete"),
 }
@@ -82,8 +82,8 @@ def worksheet_rows(name, rows, mapping):
         return
     names = [table_value(value) for value in raw_header]
     aliases = mapping.get(name, {})
-    # Older workbooks stored the snapshot currency in the account definition.
-    keys = (*SHEETS[name], "currency") if name == "Accounts" else SHEETS[name]
+    # Older workbooks stored the snapshot currency and sign in the account definition.
+    keys = (*SHEETS[name], "currency", "balance_type") if name == "Accounts" else SHEETS[name]
     if any(key not in keys for key in aliases):
         raise HTTPException(422, f"{name}: field mapping contains unknown canonical fields")
     if len({aliases.get(key, key) for key in keys}) != len(keys):
@@ -196,7 +196,12 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
     ledgers = {}
     accounts = {}
     workbook_currencies = {}
-    account_currencies = {}
+    account_definitions = {}
+    account_matches = {}
+    account_name_counts = Counter(
+        (str(row.get("ledger_key", "")), str(row.get("name", "")).strip())
+        for sheet, _, row in rows if sheet == "Accounts"
+    )
     target_ledger = None
     target_accounts = defaultdict(list)
     used_target_accounts = set()
@@ -238,16 +243,27 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
                     row = existing or add_ledger(db, user, item)
                 elif sheet == "Accounts":
                     key, mapping = str(data.pop("account_key", "")).strip(), accounts
+                    ledger_key = str(data.get("ledger_key", ""))
                     account_ledger_id = lookup(ledgers, data, "ledger_key")
                     legacy_currency = data.pop("currency", None)
+                    legacy_type = data.pop("balance_type", None)
+                    if legacy_type not in (None, "ASSET", "LIABILITY"):
+                        raise HTTPException(422, "Invalid legacy balance type")
                     item = AccountData(**data)
-                    matches = list(db.scalars(select(Account).where(
-                        Account.ledger_id == account_ledger_id, Account.name == item.name,
-                        Account.balance_type == item.balance_type,
-                    ).limit(2)))
-                    if len(matches) > 1 or (matches and matches[0].id in account_currencies):
-                        raise HTTPException(409, "Ambiguous account name and balance type")
-                    existing = matches[0] if matches else None
+                    match_key = (account_ledger_id, item.name)
+                    if match_key not in account_matches:
+                        account_matches[match_key] = list(db.scalars(select(Account).where(
+                            Account.ledger_id == account_ledger_id, Account.name == item.name,
+                        )))
+                    matches = account_matches[match_key]
+                    existing = None
+                    if matches:
+                        if len(matches) == 1 and account_name_counts[ledger_key, item.name] == 1:
+                            existing = matches[0]
+                        else:
+                            existing = next((candidate for candidate in matches if key == f"A{candidate.id}"), None)
+                        if existing is None or existing.id in account_definitions:
+                            raise HTTPException(409, "Ambiguous account name in the selected ledger")
                     row = existing or add_account(db, user, account_ledger_id, item)
                 elif sheet == SNAPSHOTS:
                     if standalone_cell:
@@ -262,12 +278,14 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
                         data.setdefault("currency", target_ledger.base_currency)
                     else:
                         account_id = lookup(accounts, data, "account_key")
-                        legacy_currency, workbook_currency = account_currencies[account_id]
+                        legacy_currency, workbook_currency, legacy_type = account_definitions[account_id]
                         if legacy_currency is not None:
                             data.setdefault("currency", legacy_currency)
                         if column is not None:
                             data.setdefault("currency", workbook_currency)
                     item = SnapshotData(account_id=account_id, **data)
+                    if not standalone_cell and legacy_type == "LIABILITY" and item.balance > 0:
+                        item.balance = -item.balance
                     existing = db.scalar(select(Snapshot).filter_by(account_id=account_id, snapshot_date=item.snapshot_date))
                     row = save_snapshot(db, user, item)
                 elif sheet == "Exchange Rates":
@@ -302,7 +320,7 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
             if sheet == "Ledgers":
                 workbook_currencies[row.id] = item.base_currency
             if sheet == "Accounts":
-                account_currencies[row.id] = (legacy_currency, workbook_currencies[account_ledger_id])
+                account_definitions[row.id] = (legacy_currency, workbook_currencies[account_ledger_id], legacy_type)
             if new_account is not None:
                 target_accounts[column].append(new_account.id)
             if standalone_cell and account_id not in used_target_accounts:

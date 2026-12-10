@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from alembic import command
 from alembic.config import Config
@@ -24,28 +24,37 @@ def test_migration_preserves_snapshots_and_account_references(tmp_path, monkeypa
             user = User(username="owner", password_hash="legacy", display_name="Owner", base_currency="CNY", language="en")
             db.add_all([ledger, user])
             db.flush()
-            account = db.connection().exec_driver_sql(
+            sql = (
                 "INSERT INTO accounts (ledger_id, name, type, balance_type, currency, institution, description, icon, "
                 "color, sort_order, is_investable, is_archived, created_at, updated_at) "
-                "VALUES (?, 'Savings', '', 'ASSET', 'JPY', '', '', '', '', 0, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                (ledger.id,),
-            ).lastrowid
-            db.add(Snapshot(account_id=account, snapshot_date=day, balance=1234, currency="JPY", notes="", created_by=user.id))
-            db.add(FinancialRecord(ledger_id=ledger.id, account_id=account, record_date=day, record_type="EXPENSE",
+                "VALUES (?, ?, '', ?, 'JPY', '', '', '', '', 0, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+            account = db.connection().exec_driver_sql(sql, (ledger.id, "Savings", "ASSET")).lastrowid
+            debt = db.connection().exec_driver_sql(sql, (ledger.id, "Credit card", "LIABILITY")).lastrowid
+            db.add_all([
+                Snapshot(account_id=account, snapshot_date=day, balance=1234, currency="JPY",
+                         notes="", created_by=user.id),
+                Snapshot(account_id=debt, snapshot_date=day, balance=1050, currency="USD",
+                         notes="statement", created_by=user.id),
+                Snapshot(account_id=debt, snapshot_date=day + timedelta(days=1), balance=0, currency="JPY",
+                         notes="paid", created_by=user.id),
+            ])
+            db.add(FinancialRecord(ledger_id=ledger.id, account_id=debt, record_date=day, record_type="EXPENSE",
                                    category="", amount=100, currency="JPY", granularity="TRANSACTION",
                                    description="", created_by=user.id))
             db.commit()
 
         command.upgrade(config, "head")
         with engine.connect() as connection:
-            assert "currency" not in {column["name"] for column in inspect(connection).get_columns("accounts")}
+            columns = {column["name"] for column in inspect(connection).get_columns("accounts")}
+            assert columns.isdisjoint({"currency", "balance_type"})
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
-            assert connection.exec_driver_sql("SELECT account_id, balance, currency FROM account_snapshots").one() == (
-                account, 1234, "JPY",
-            )
+            assert connection.exec_driver_sql(
+                "SELECT account_id, balance, currency, notes FROM account_snapshots ORDER BY id"
+            ).all() == [(account, 1234, "JPY", ""), (debt, -1050, "USD", "statement"), (debt, 0, "JPY", "paid")]
             assert connection.exec_driver_sql("SELECT account_id, amount, currency FROM financial_records").one() == (
-                account, 100, "JPY",
+                debt, 100, "JPY",
             )
     finally:
         engine.dispose()

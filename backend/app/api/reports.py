@@ -13,6 +13,16 @@ from ..services.reporting import asset_allocations, finance_totals, months, pick
 router = APIRouter(tags=["Dashboard and analytics"])
 
 
+def historical_balances(report: dict) -> dict:
+    positions = report["accounts"]
+    return {
+        **{key: report[key] for key in ("net_worth", "assets", "liabilities", "complete",
+                                         "known_net_worth", "known_assets", "known_liabilities")},
+        "account_count": len(positions),
+        "valued_account_count": sum(row["converted"] is not None for row in positions),
+    }
+
+
 @router.get("/analytics/balance-sheet")
 def balance_sheet(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query()] = None,
                   day: date | None = None, currency: Currency | None = None):
@@ -53,11 +63,14 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
     for period_start, period_end in months(since, end):
         snapshot = report if period_end == end else valuation(db, ledgers, period_end, code, **filters)
         finance = finance_totals(db, ids, period_start, period_end, code, **finance_options)
-        point = {key: snapshot[key] for key in ("date", "net_worth", "assets", "liabilities", "complete")}
-        point.update(recorded_income=finance["recorded_income"], recorded_expense=finance["recorded_expense"],
-                     ledgers=[{"id": row["id"], "name": row["name"], "net_worth": row["net_worth"]}
-                              for row in snapshot["ledgers"]])
-        history.append(point)
+        history.append({
+            "date": period_end,
+            **historical_balances(snapshot),
+            "recorded_income": finance["recorded_income"],
+            "recorded_expense": finance["recorded_expense"],
+            "ledgers": [{"id": row["id"], "name": row["name"], **historical_balances(row)}
+                        for row in snapshot["ledgers"]],
+        })
     current_finance = finance_totals(db, ids, end.replace(day=1), end, code, **finance_options)
     with localcontext() as arithmetic:
         arithmetic.prec = 384
