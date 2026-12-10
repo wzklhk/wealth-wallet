@@ -59,8 +59,25 @@ class LanguagePreference(Input):
     language: Language
 
 
-class NewUser(Profile, Credentials):
+class LedgerGrant(Input):
+    ledger_id: int = Field(gt=0)
+    role: Role
+
+
+class LedgerAccessData(Input):
+    ledger_access: list[LedgerGrant]
+
+    @field_validator("ledger_access")
+    @classmethod
+    def unique_ledgers(cls, grants: list[LedgerGrant]) -> list[LedgerGrant]:
+        if len(grants) != len({grant.ledger_id for grant in grants}):
+            raise ValueError("Each ledger can have only one role")
+        return grants
+
+
+class NewUser(Profile, Credentials, LedgerAccessData):
     password: Password
+    ledger_access: list[LedgerGrant] = Field(default_factory=list)
 
 
 class PasswordChange(Input):

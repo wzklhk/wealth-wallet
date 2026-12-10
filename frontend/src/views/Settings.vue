@@ -6,12 +6,13 @@ import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
 import { api, download, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
-import LanguageSelect from '../components/LanguageSelect.vue'
+import AccountProfile from '../components/AccountProfile.vue'
+import UserManagement from '../components/UserManagement.vue'
 import { translateImportError } from '../api-errors'
 import { formatDate, localDate } from '../format'
-import { defaultLanguage, importSheetLabel } from '../i18n'
+import { importSheetLabel } from '../i18n'
 import { useWallet } from '../store'
-import type { Rate, User } from '../types'
+import type { Rate } from '../types'
 
 interface ImportResult {
   preview: boolean; saved: boolean; counts: Record<string,{created:number; existing:number}>
@@ -19,21 +20,15 @@ interface ImportResult {
 }
 const { t } = useI18n()
 const wallet = useWallet()
-const tab = ref('profile')
+const tab = ref('accounts')
+const accountTab = ref<'profile' | 'users'>('profile')
 const tabs = computed(() => [
-  ['profile',t('settings.profile')],['rates',t('settings.exchangeRates')],
+  ['accounts',t('settings.users')],['rates',t('settings.exchangeRates')],
   ['data',t('settings.importExport')],['backup',t('settings.backup')],
-  ...(wallet.user?.is_admin ? [['users',t('settings.users')]] : []),
 ])
 const error = shallowRef<unknown>()
 const errorText = computed(() => error.value === undefined ? '' : errorMessage(error.value))
 const busy = ref(false)
-const profile = reactive({display_name:wallet.user!.display_name,base_currency:wallet.user!.base_currency,language:wallet.user!.language})
-watch(() => wallet.language, value => { profile.language = value })
-const password = reactive({current_password:'',new_password:''})
-const passwordConfirmation = ref('')
-const checkedPassword = ref(false)
-const mismatchedPassword = computed(() => checkedPassword.value && password.new_password !== passwordConfirmation.value)
 const rates = ref<Rate[]>([])
 const rateDay = ref('')
 const rateCurrency = ref('')
@@ -52,13 +47,6 @@ const mapping = ref('{}')
 const importLedgerId = ref<number>()
 const writableLedgers = computed(() => wallet.ledgers.filter(row => row.role !== 'VIEWER'))
 const result = ref<ImportResult>()
-const users = ref<User[]>([])
-const userDialog = ref(false)
-const newUser = reactive({username:'',password:'',display_name:'',base_currency:'CNY',language:defaultLanguage})
-const newUserPasswordConfirmation = ref('')
-const checkedNewUserPassword = ref(false)
-const mismatchedNewUserPassword = computed(() =>
-  checkedNewUserPassword.value && newUser.password !== newUserPasswordConfirmation.value)
 const exportIds = ref<number[]>([])
 
 function invalidate() { result.value = undefined }
@@ -68,33 +56,13 @@ async function run(action: () => Promise<void>) {
   try { await action() } catch (err) { error.value = err }
   finally { busy.value = false }
 }
-function saveProfile() {
-  return run(async () => {
-    if (await wallet.saveProfile({ ...profile })) ElMessage.success(t('settings.profileSaved'))
-  })
-}
-function changePassword() {
-  if (busy.value) return
-  error.value = undefined
-  checkedPassword.value = true
-  if (mismatchedPassword.value) return
-  return run(async () => {
-    await api.put('/users/me/password',password)
-    password.current_password = ''; password.new_password = ''
-    passwordConfirmation.value = ''
-    checkedPassword.value = false
-    ElMessage.success(t('settings.passwordChanged'))
-  })
-}
 async function loadRates() {
   rates.value = (await api.get<Rate[]>('/exchange-rates',{params:{day:rateDay.value || undefined,
     currency:rateCurrency.value || undefined,offset:rateOffset.value,limit:rateLimit}})).data
 }
-async function loadUsers() { users.value = (await api.get<User[]>('/users')).data }
 watch(tab,value => {
   error.value = undefined
   if (value === 'rates') run(loadRates)
-  if (value === 'users') run(loadUsers)
 })
 watch([rateDay,rateCurrency],() => { if (rateOffset.value) rateOffset.value = 0; else run(loadRates) })
 watch(rateOffset,() => run(loadRates))
@@ -174,53 +142,23 @@ function exportFile(format: string) {
   const path = '/exports/' + format + (query.size ? '?' + query : '')
   return run(() => download(path,'wealth-wallet.' + format))
 }
-function createUser() {
-  if (busy.value) return
-  error.value = undefined
-  checkedNewUserPassword.value = true
-  if (mismatchedNewUserPassword.value) return
-  return run(async () => {
-    await api.post('/users',newUser)
-    newUser.username = ''; newUser.display_name = ''
-    userDialog.value = false; await loadUsers()
-  })
-}
-function clearNewUserPasswords() {
-  newUser.password = ''
-  newUserPasswordConfirmation.value = ''
-  checkedNewUserPassword.value = false
-}
-function setActive(user: User) {
-  return run(async () => {
-    await api.patch('/users/' + user.id + '/active',null,{params:{active:!user.is_active}})
-    await loadUsers()
-  })
-}
 </script>
 
 <template>
   <div class="page-heading"><div><h1>{{ t('common.settings') }}</h1><p>{{ t('settings.description') }}</p></div></div>
   <div class="tabs"><button v-for="[value,title] in tabs" :key="value" :class="{active:tab === value}" @click="tab = value">{{ title }}</button></div>
-  <p v-if="errorText && !rateDialog && !userDialog" class="notice error" role="alert">{{ errorText }}</p>
+  <p v-if="errorText && !rateDialog" class="notice error" role="alert">{{ errorText }}</p>
 
-  <div v-if="tab === 'profile'" class="settings-grid">
-    <article class="panel"><div class="panel-heading"><h2>{{ t('settings.profile') }}</h2></div><form class="data-form panel-form" @submit.prevent="saveProfile">
-      <label>{{ t('common.displayName') }}<input v-model.trim="profile.display_name" maxlength="120" required /></label>
-      <div class="form-grid">
-        <label>{{ t('settings.defaultCurrency') }}<CurrencySelect v-model="profile.base_currency" :label="t('settings.defaultCurrency')" /></label>
-        <label>{{ t('common.language') }}<LanguageSelect v-model="profile.language" /></label>
-      </div>
-      <label class="check-label"><input v-model="wallet.dark" type="checkbox" />{{ t('settings.darkAppearance') }}</label><label class="check-label"><input v-model="wallet.hidden" type="checkbox" />{{ t('settings.hideAmounts') }}</label>
-      <button class="button primary form-submit" :disabled="busy || wallet.savingProfile">{{ t('settings.saveProfile') }}</button>
-    </form></article>
-    <article class="panel"><div class="panel-heading"><h2>{{ t('settings.changePassword') }}</h2></div><form class="data-form panel-form" @submit.prevent="changePassword">
-      <label>{{ t('settings.currentPassword') }}<input v-model="password.current_password" type="password" autocomplete="current-password" :placeholder="t('auth.passwordHint')" maxlength="128" required /></label>
-      <label>{{ t('settings.newPassword') }}<input v-model="password.new_password" type="password" autocomplete="new-password" :placeholder="t('settings.newPasswordHint')" minlength="8" maxlength="128" required /></label>
-      <label>{{ t('settings.confirmNewPassword') }}<input v-model="passwordConfirmation" type="password" autocomplete="new-password" :placeholder="t('settings.confirmNewPasswordHint')" maxlength="128" required :aria-invalid="mismatchedPassword" :aria-describedby="mismatchedPassword ? 'new-password-error' : undefined" /></label>
-      <p v-if="mismatchedPassword" id="new-password-error" class="notice error" role="alert">{{ t('auth.passwordMismatch') }}</p>
-      <button class="button secondary form-submit" :disabled="busy">{{ t('settings.updatePassword') }}</button>
-    </form></article>
-  </div>
+  <template v-if="tab === 'accounts'">
+    <div class="account-tabs inline-actions" role="group" :aria-label="t('settings.users')">
+      <button type="button" class="button compact" :class="accountTab === 'profile' ? 'secondary' : 'subtle'"
+        :aria-pressed="accountTab === 'profile'" @click="accountTab = 'profile'">{{ t('settings.profile') }}</button>
+      <button v-if="wallet.user?.is_admin" type="button" class="button compact" :class="accountTab === 'users' ? 'secondary' : 'subtle'"
+        :aria-pressed="accountTab === 'users'" @click="accountTab = 'users'">{{ t('settings.workspaceUsers') }}</button>
+    </div>
+    <UserManagement v-if="accountTab === 'users' && wallet.user?.is_admin" />
+    <AccountProfile v-else />
+  </template>
 
   <article v-else-if="tab === 'rates'" class="panel">
     <div class="panel-heading"><div><h2>{{ t('settings.exchangeRateHistory') }}</h2><p>{{ t('settings.rateDescription') }}</p></div><button v-if="wallet.user?.is_admin" class="button primary compact" @click="openRate()"><Plus :size="17" />{{ t('settings.newRate') }}</button></div>
@@ -279,13 +217,6 @@ function setActive(user: User) {
     <p v-else class="panel-form">{{ t('settings.backupAdminOnly') }}</p>
   </article>
 
-  <article v-else-if="tab === 'users' && wallet.user?.is_admin" class="panel">
-    <div class="panel-heading"><h2>{{ t('settings.workspaceUsers') }}</h2><button class="button primary compact" @click="error = undefined; userDialog = true"><Plus :size="17" />{{ t('settings.addUser') }}</button></div>
-    <div class="table-wrap"><table><thead><tr><th>{{ t('common.name') }}</th><th>{{ t('common.username') }}</th><th>{{ t('settings.status') }}</th><th>{{ t('common.actions') }}</th></tr></thead><tbody>
-      <tr v-for="row in users" :key="row.id"><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.is_active ? t('settings.active') : t('common.disabled') }}</td><td><button v-if="row.id !== wallet.user?.id" class="button subtle compact" :disabled="busy" @click="setActive(row)">{{ row.is_active ? t('settings.disable') : t('settings.enable') }}</button></td></tr>
-    </tbody></table></div>
-  </article>
-
   <el-dialog v-model="rateDialog" :title="correction ? t('settings.correctExchangeRate') : t('settings.newRate')" width="min(520px, 94vw)">
     <form class="data-form rate-form" @submit.prevent="saveRate">
       <div class="rate-summary">
@@ -326,18 +257,8 @@ function setActive(user: User) {
       </div>
     </form>
   </el-dialog>
-  <el-dialog v-if="wallet.user?.is_admin" v-model="userDialog" :title="t('settings.addWorkspaceUser')" width="min(520px, 94vw)" @closed="clearNewUserPasswords">
-    <form class="data-form" @submit.prevent="createUser">
-      <label>{{ t('common.username') }}<input v-model.trim="newUser.username" :placeholder="t('auth.usernameHint')" required autocomplete="off" /></label>
-      <label>{{ t('common.displayName') }}<input v-model.trim="newUser.display_name" maxlength="120" required /></label>
-      <label>{{ t('common.password') }}<input v-model="newUser.password" type="password" autocomplete="new-password" :placeholder="t('auth.passwordHint')" minlength="8" maxlength="128" required /></label>
-      <label>{{ t('auth.confirmPassword') }}<input v-model="newUserPasswordConfirmation" type="password" autocomplete="new-password" :placeholder="t('auth.confirmPasswordHint')" maxlength="128" required :aria-invalid="mismatchedNewUserPassword" :aria-describedby="mismatchedNewUserPassword ? 'new-user-password-error' : undefined" /></label>
-      <p v-if="mismatchedNewUserPassword" id="new-user-password-error" class="notice error" role="alert">{{ t('auth.passwordMismatch') }}</p>
-      <div class="form-grid">
-        <label>{{ t('settings.userBaseCurrency') }}<CurrencySelect v-model="newUser.base_currency" :label="t('settings.userBaseCurrency')" /></label>
-        <label>{{ t('common.language') }}<LanguageSelect v-model="newUser.language" /></label>
-      </div>
-      <p v-if="errorText" class="notice error" role="alert">{{ errorText }}</p><button class="button primary form-submit" :disabled="busy">{{ t('settings.createUser') }}</button>
-    </form>
-  </el-dialog>
 </template>
+
+<style scoped>
+.account-tabs { margin-bottom: 14px; }
+</style>

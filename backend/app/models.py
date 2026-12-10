@@ -73,7 +73,7 @@ class Account(Timestamped, Base):
 
 class Snapshot(Timestamped, Base):
     __tablename__ = "account_snapshots"
-    __table_args__ = (UniqueConstraint("account_id", "snapshot_date"),)
+    __table_args__ = (UniqueConstraint("account_id", "snapshot_date"), {"sqlite_autoincrement": True})
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     snapshot_date: Mapped[date]

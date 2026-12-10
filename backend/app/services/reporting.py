@@ -161,7 +161,8 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
         "date": day, "currency": code, **totals(all_rows, code), "accounts": all_rows,
         "ledgers": [
             {"id": ledger.id, "name": ledger.name, "type": ledger.type, "color": ledger.color,
-             "is_hidden": member.is_hidden, **totals(grouped[ledger.id], code), "accounts": grouped[ledger.id]}
+             "is_hidden": member.is_hidden if member else False,
+             **totals(grouped[ledger.id], code), "accounts": grouped[ledger.id]}
             for ledger, member in selected
         ],
         "issues": [

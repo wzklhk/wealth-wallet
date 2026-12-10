@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from .api import auth, catalog, data, entries, reports
+from .api import auth, catalog, data, entries, reports, snapshots
 from .config import APP_NAME, DATABASE_URL, ROOT
 from .db import build_engine
 from .security import DB
@@ -24,7 +24,7 @@ def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -
     api = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan)
     api.state.engine = build_engine(database_url)
     prefix = "/api"
-    for router in (auth.router, catalog.router, entries.router, reports.router, data.router):
+    for router in (auth.router, catalog.router, entries.router, reports.router, snapshots.router, data.router):
         api.include_router(router, prefix=prefix)
 
     @api.middleware("http")

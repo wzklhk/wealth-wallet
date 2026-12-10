@@ -4,13 +4,13 @@ from babel.numbers import get_currency_name
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
-from ..models import Account, ExchangeRate, FinancialRecord, Ledger, Membership, Snapshot, now
-from ..schemas import CURRENCIES, Currency, Language, RateData, RateQuote, RecordData, SnapshotBatch
-from ..security import Admin, DB, WRITERS, Viewer, account_access, ledger_access
-from ..services.entries import latest_snapshot, money_values, record_fields, save_rate, save_snapshot, values
+from ..models import ExchangeRate, FinancialRecord, Membership, now
+from ..schemas import CURRENCIES, Currency, Language, RateData, RateQuote, RecordData
+from ..security import Admin, DB, WRITERS, Viewer, ledger_access
+from ..services.entries import money_values, record_fields, save_rate, values
 from ..services.rate_quotes import fetch_reference_rate
 
-router = APIRouter(tags=["Snapshots, exchange rates and financial records"])
+router = APIRouter(tags=["Exchange rates and financial records"])
 
 
 @router.get("/currencies")
@@ -31,60 +31,6 @@ def currency_names() -> dict[str, dict[Language, str]]:
             chinese = "阿拉伯记账第纳尔" if chinese == code else chinese
         names[code] = {"en": english, "zh-CN": chinese if chinese != code else english}
     return names
-
-
-@router.get("/snapshots/draft")
-def snapshot_draft(db: DB, user: Viewer, day: date):
-    if day > date.today():
-        raise HTTPException(422, "Snapshot date cannot be in the future")
-    query = select(Account, Ledger.name, Ledger.base_currency).select_from(Account).join(Ledger, Ledger.id == Account.ledger_id).join(
-        Membership, Membership.ledger_id == Ledger.id,
-    ).where(
-        Membership.user_id == user.id, Membership.role.in_(WRITERS),
-        (Account.opened_on.is_(None) | (Account.opened_on <= day)),
-        (Account.archived_at.is_(None) | (Account.archived_at > day)),
-        (Ledger.archived_at.is_(None) | (Ledger.archived_at > day)),
-    ).order_by(Membership.sort_order, Ledger.name, Account.sort_order, Account.id)
-    result = []
-    for account, ledger_name, ledger_base_currency in db.execute(query):
-        previous = latest_snapshot(db, account.id, day, previous=True)
-        current = latest_snapshot(db, account.id, day)
-        result.append({**values(account), "ledger_name": ledger_name, "ledger_base_currency": ledger_base_currency,
-                       "previous": money_values(previous) if previous else None,
-                       "current": money_values(current) if current and current.snapshot_date == day else None})
-    return result
-
-
-@router.get("/snapshots")
-def snapshots(db: DB, user: Viewer, account_id: int | None = None, ledger_id: int | None = None,
-              start: date | None = None, end: date | None = None,
-              offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500)):
-    query = select(Snapshot).join(Account).join(Membership, Membership.ledger_id == Account.ledger_id).where(
-        Membership.user_id == user.id,
-    )
-    if account_id is not None:
-        account_access(db, user, account_id)
-        query = query.where(Snapshot.account_id == account_id)
-    if ledger_id is not None:
-        ledger_access(db, user, ledger_id)
-        query = query.where(Account.ledger_id == ledger_id)
-    if start:
-        query = query.where(Snapshot.snapshot_date >= start)
-    if end:
-        query = query.where(Snapshot.snapshot_date <= end)
-    return [money_values(row) for row in db.scalars(query.order_by(
-        Snapshot.snapshot_date.desc(), Snapshot.id.desc(),
-    ).offset(offset).limit(limit))]
-
-
-@router.post("/snapshots/batch")
-def batch(item: SnapshotBatch, db: DB, user: Viewer):
-    keys = {(row.account_id, row.snapshot_date) for row in item.items}
-    if len(keys) != len(item.items):
-        raise HTTPException(422, "Duplicate account and date in the batch")
-    result = [save_snapshot(db, user, row, confirm=item.confirm_changes) for row in item.items]
-    db.commit()
-    return [money_values(row) for row in result]
 
 
 @router.get("/exchange-rates")

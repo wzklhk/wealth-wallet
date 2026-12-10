@@ -127,7 +127,10 @@ def test_auth_password_session_and_csrf(app, admin):
         session = sign_in(another, "admin")
         assert "HttpOnly" in session.headers["Set-Cookie"]
         call(admin, "PUT", "/users/me", json={"display_name": "Updated", "base_currency": "JPY", "language": "en"})
-        assert call(admin, "GET", "/settings").json()["base_currency"] == "JPY"
+        settings = call(admin, "GET", "/settings").json()
+        assert settings["base_currency"] == "JPY"
+        assert settings["display_name"] == "Updated"
+        assert settings["username"] == "admin" and settings["is_admin"]
         call(admin, "PUT", "/users/me/password", status=204,
              json={"current_password": PASSWORD, "new_password": "a-different-password"})
         call(another, "GET", "/users/me", status=401)
@@ -135,7 +138,7 @@ def test_auth_password_session_and_csrf(app, admin):
         call(admin, "POST", "/auth/logout", status=204)
         call(admin, "GET", "/users/me", status=401)
         call(admin, "POST", "/auth/login", status=401, json={"username": "admin", "password": PASSWORD})
-        sign_in(admin, "admin", "a-different-password")
+        assert sign_in(admin, "admin", "a-different-password").json()["display_name"] == "Updated"
 
 
 def test_first_start_creates_admin_once(app, env_file, monkeypatch, capsys):
@@ -148,6 +151,7 @@ def test_first_start_creates_admin_once(app, env_file, monkeypatch, capsys):
         assert initial_password and initial_password not in capsys.readouterr().out
         profile = sign_in(visitor, "admin", initial_password).json()
         assert profile["is_admin"] and profile["is_active"]
+        assert profile["display_name"] == "Administrator"
         assert call(visitor, "GET", "/users").json() == [profile]
         assert call(visitor, "GET", "/ledgers").json() == []
 
@@ -283,6 +287,117 @@ def test_roles_scope_reports_editing_and_export(app, admin):
         call(admin, "DELETE", f"/ledgers/{shared}/members/member", status=204)
         assert not call(another, "GET", "/exports/json").json()["Accounts"]
         call(another, "GET", f"/accounts/{savings}", status=404)
+
+
+def test_administrator_assigns_ledger_roles_atomically_at_creation_and_afterward(app, admin):
+    shared, managed = ledger(admin, "Shared"), ledger(admin, "Managed")
+    balance_account = account(admin, shared)
+    first = {"ledger_id": shared, "role": "VIEWER"}
+    second = {"ledger_id": managed, "role": "OWNER"}
+    candidate = {"username": "staff", "display_name": "Staff", "password": PASSWORD}
+    call(admin, "POST", "/users", status=422, json={**candidate, "is_admin": True})
+    call(admin, "POST", "/users", status=422, json={**candidate, "ledger_access": [first, first]})
+    call(admin, "POST", "/users", status=404, json={**candidate, "ledger_access": [first, {**second, "ledger_id": 9999}]})
+    assert [row["username"] for row in call(admin, "GET", "/users").json()] == ["admin"]
+
+    staff = call(admin, "POST", "/users", status=201, json={**candidate, "ledger_access": [first, second]}).json()
+    access = f"/users/{staff['id']}/ledger-access"
+    assert not staff["is_admin"]
+    assert call(admin, "GET", access).json() == {"ledger_access": [first, second]}
+    member(admin, managed, "VIEWER", username="admin")
+    editor = {**first, "role": "EDITOR"}
+
+    with TestClient(app, headers=HEADERS) as client:
+        sign_in(client, "staff")
+        call(client, "GET", "/users/ledger-options", status=403)
+        call(client, "GET", access, status=403)
+        call(client, "PUT", access, status=403, json={"ledger_access": [editor, second]})
+        call(client, "PUT", f"/ledgers/{shared}/preferences", json={"include_in_total": False, "is_hidden": True})
+        call(client, "POST", "/snapshots", status=403, json=snapshot(balance_account, 10))
+
+        call(admin, "PUT", access, status=422, json={})
+        call(admin, "PUT", access, status=409, json={"ledger_access": [editor]})
+        assert call(admin, "GET", access).json() == {"ledger_access": [first, second]}
+        call(admin, "PUT", access, status=204, json={"ledger_access": [editor, second]})
+        kept = call(client, "GET", f"/ledgers/{shared}").json()
+        assert kept["role"] == "EDITOR" and kept["is_hidden"] and not kept["include_in_total"]
+        call(client, "POST", "/snapshots", status=201, json=snapshot(balance_account, 10))
+
+        call(admin, "PUT", access, status=204, json={"ledger_access": [second]})
+        call(client, "GET", "/snapshots", status=404, params={"ledger_id": shared})
+
+
+def test_administrator_manages_snapshots_across_unjoined_ledgers(app, admin):
+    user(admin, "owner")
+    day = date.today() - timedelta(days=3)
+    tomorrow = day + timedelta(days=1)
+    with TestClient(app, headers=HEADERS) as owner:
+        sign_in(owner, "owner")
+        private, other = ledger(owner, "Private"), ledger(owner, "Other")
+        cash, reserve = account(owner, private), account(owner, other)
+        first = call(owner, "POST", "/snapshots", status=201, json=snapshot(cash, 100, day)).json()
+        member(owner, other, "VIEWER", username="admin")
+
+        assert [row["id"] for row in call(admin, "GET", "/snapshots", params={"ledger_id": private}).json()] == [first["id"]]
+        assert {row["id"] for row in call(admin, "GET", "/snapshots/accounts").json() if row["can_write"]} == {cash, reserve}
+        assert {row["id"] for row in call(admin, "GET", "/snapshots/draft", params={"day": tomorrow}).json()} == {cash, reserve}
+        call(admin, "GET", "/accounts", status=404, params={"ledger_id": private})
+        plan = [snapshot(cash, 140, tomorrow), snapshot(reserve, 75, tomorrow)]
+        preview = call(admin, "POST", "/snapshots/preview", json={"items": plan}).json()
+        assert {row["id"] for row in preview["ledgers"]} == {private, other}
+        assert call(admin, "GET", "/snapshots").json() == [first]
+        call(admin, "POST", "/snapshots/batch", status=404, json={"items": [*plan, snapshot(9999, 10, tomorrow)]})
+        assert call(admin, "GET", "/snapshots").json() == [first]
+
+        created = call(admin, "POST", "/snapshots", status=201, json=plan[0]).json()
+        created_path = f"/snapshots/{created['id']}"
+        first_path = f"/snapshots/{first['id']}"
+        assert call(admin, "GET", first_path).json()["creator_name"] == "owner"
+        call(admin, "POST", "/snapshots", status=409, json=plan[0])
+        call(admin, "PUT", created_path, status=409, json=snapshot(cash, 40, day))
+        assert call(admin, "GET", created_path).json()["balance"] == "140.00"
+        modified = call(admin, "PUT", first_path, json={**snapshot(cash, 110, day), "notes": "Verified"}).json()
+        assert modified["created_by"] == first["created_by"] and modified["notes"] == "Verified"
+
+        same_day = call(owner, "POST", "/snapshots", status=201, json=snapshot(cash, 150)).json()
+        call(owner, "POST", f"/accounts/{cash}/archive", json={"confirm_nonzero": True})
+        call(admin, "POST", "/snapshots", status=409, json=snapshot(cash, 10))
+        corrected = call(admin, "PUT", f"/snapshots/{same_day['id']}", json=snapshot(cash, 160)).json()
+        assert corrected["balance"] == "160.00"
+        call(admin, "DELETE", created_path, status=204)
+        call(admin, "GET", created_path, status=404)
+        report = call(owner, "GET", "/analytics/balance-sheet", params={"ledger_id": private, "day": tomorrow}).json()
+        assert report["accounts"][0]["status"] == "CARRIED_FORWARD"
+        assert report["net_worth"] == "110.00"
+        replacement = call(admin, "POST", "/snapshots", status=201, json=plan[0]).json()
+        assert replacement["id"] > created["id"]
+        moved = call(admin, "PUT", f"/snapshots/{replacement['id']}", json=snapshot(reserve, -75, tomorrow, currency="JPY")).json()
+        assert (moved["account_id"], moved["balance"], moved["currency"]) == (reserve, "-75", "JPY")
+
+
+def test_single_snapshot_endpoints_check_both_source_and_destination_permissions(app, admin):
+    user(admin)
+    shared, readonly, private = (ledger(admin, name) for name in ("Shared", "Read-only", "Private"))
+    shared_account, readonly_account, private_account = (account(admin, item) for item in (shared, readonly, private))
+    source, visible, hidden = (call(admin, "POST", "/snapshots", status=201, json=snapshot(item, 10)).json()
+                               for item in (shared_account, readonly_account, private_account))
+    member(admin, shared, "EDITOR")
+    member(admin, readonly, "VIEWER")
+
+    with TestClient(app, headers=HEADERS) as client:
+        sign_in(client, "member")
+        accounts = call(client, "GET", "/snapshots/accounts").json()
+        assert {row["id"]: row["can_write"] for row in accounts} == {shared_account: True, readonly_account: False}
+        source_path, readonly_path, private_path = (f"/snapshots/{row['id']}" for row in (source, visible, hidden))
+        call(client, "GET", readonly_path)
+        call(client, "GET", private_path, status=404)
+        call(client, "PUT", readonly_path, status=403, json=snapshot(shared_account, 20))
+        call(client, "PUT", source_path, status=403, json=snapshot(readonly_account, 20))
+        call(client, "PUT", source_path, status=404, json=snapshot(private_account, 20))
+        call(client, "DELETE", private_path, status=404)
+        call(client, "DELETE", readonly_path, status=403)
+        call(client, "PUT", source_path, json=snapshot(shared_account, 20))
+        call(client, "DELETE", source_path, status=204)
 
 
 def test_snapshot_batch_rollback_history_preview_and_archive(admin):

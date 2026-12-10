@@ -1,25 +1,21 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { CalendarClock, Pencil, Save } from 'lucide-vue-next'
+import { CalendarClock, Save } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
+import SnapshotHistory from '../components/SnapshotHistory.vue'
 import { formatDate, localDate, money } from '../format'
 import { useWallet } from '../store'
-import type { Account, Draft, LedgerTotals, Snapshot } from '../types'
+import type { Draft, LedgerTotals, Snapshot } from '../types'
 
 const { t } = useI18n()
 const wallet = useWallet()
 const tab = ref('update')
 const day = ref(localDate())
 const draft = ref<Draft[]>([])
-const history = ref<Snapshot[]>([])
-const accounts = ref<Account[]>([])
-const filterAccount = ref<number | ''>('')
-const offset = ref(0)
-const limit = 100
 const error = ref('')
 const draftFailed = ref(false)
 const previewError = ref('')
@@ -46,10 +42,8 @@ const valid = computed(() => changed.value.every(row => /^-?\d+(?:\.\d+)?$/.test
 const items = computed(() => changed.value.map(row => ({
   account_id:row.id,snapshot_date:day.value,...field(row),
 })))
-const accountMap = computed(() => new Map(accounts.value.map(row => [row.id,row])))
 let previewId = 0
 let draftId = 0
-let historyId = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 function update(row: Draft, property: keyof SnapshotFields, value: string) {
   const id = key(row.id)
@@ -67,20 +61,7 @@ async function load() {
     if (id === draftId) { draftFailed.value = true; error.value = errorMessage(err) }
   }
 }
-async function loadHistory() {
-  const id = ++historyId; error.value = ''
-  try {
-    const [refs,result] = await Promise.all([
-      api.get<Account[]>('/accounts',{params:{include_archived:true}}),
-      api.get<Snapshot[]>('/snapshots',{params:{account_id:filterAccount.value || undefined,offset:offset.value,limit}}),
-    ])
-    if (id === historyId) { accounts.value = refs.data; history.value = result.data }
-  } catch (err) { if (id === historyId) error.value = errorMessage(err) }
-}
 watch(day,() => { draft.value = []; load() })
-watch(tab,value => { if (value === 'history') loadHistory() })
-watch(filterAccount,() => { if (offset.value) offset.value = 0; else loadHistory() })
-watch(offset,loadHistory)
 watch([items,valid],() => {
   const id = ++previewId
   clearTimeout(timer); previews.value = []; changes.value = {}; previewError.value = ''
@@ -120,17 +101,12 @@ function nextInput(event: KeyboardEvent) {
   const target = inputs[index + (event.shiftKey ? -1 : 1)]
   target?.focus(); target?.select()
 }
-function edit(row: Snapshot) {
-  day.value = row.snapshot_date; tab.value = 'update'
-  edits[row.snapshot_date + ':' + row.account_id] = {balance:row.balance,currency:row.currency,notes:row.notes}
-  setTimeout(() => document.getElementById('balance-' + row.account_id)?.focus(),350)
-}
 </script>
 
 <template>
   <div class="page-heading"><div><h1>{{ t('snapshots.balanceSnapshots') }}</h1><p>{{ t('snapshots.description') }}</p></div><button v-if="tab === 'update'" class="button primary" :disabled="!items.length || !valid || busy" @click="save"><Save :size="17" />{{ t('snapshots.saveBalances') }}<span v-if="items.length">· {{ items.length }}</span></button></div>
   <div class="tabs"><button :class="{active:tab === 'update'}" @click="tab = 'update'">{{ t('common.updateBalances') }}</button><button :class="{active:tab === 'history'}" @click="tab = 'history'">{{ t('snapshots.history') }}</button></div>
-  <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+  <p v-if="error && tab === 'update'" class="notice error" role="alert">{{ error }}</p>
   <template v-if="tab === 'update'">
     <div class="filter-bar"><label class="filter-label filter-control">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ t('snapshots.entryHint') }}</span></div>
     <p v-if="!valid" class="notice error">{{ t('snapshots.invalidBalance') }}</p>
@@ -153,16 +129,5 @@ function edit(row: Snapshot) {
       </tbody></table></div>
     </article>
   </template>
-  <template v-else>
-    <div class="filter-bar">
-      <el-select v-model="filterAccount" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.account')">
-        <el-option value="" :label="t('snapshots.allAccounts')" />
-        <el-option v-for="row in accounts" :key="row.id" :label="row.name" :value="row.id" />
-      </el-select>
-    </div>
-    <div v-if="!history.length" class="panel empty">{{ t('snapshots.noSnapshotsInThisView') }}</div>
-    <article v-else class="panel table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.account') }}</th><th>{{ t('common.balance') }}</th><th>{{ t('common.currency') }}</th><th>{{ t('common.notes') }}</th><th>{{ t('common.actions') }}</th></tr></thead>
-      <tbody><tr v-for="row in history" :key="row.id"><td>{{ formatDate(row.snapshot_date, wallet.language) }}</td><td>{{ accountMap.get(row.account_id)?.name || row.account_id }}</td><td>{{ fmt(row.balance,row.currency) }}</td><td>{{ row.currency }}</td><td>{{ row.notes || '—' }}</td><td><button v-if="accountMap.has(row.account_id) && accountMap.get(row.account_id)?.role !== 'VIEWER'" class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button></td></tr></tbody></table></article>
-    <div v-if="offset || history.length === limit" class="pagination"><button class="button secondary compact" :disabled="!offset" @click="offset -= limit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="history.length < limit" @click="offset += limit">{{ t('common.next') }}</button></div>
-  </template>
+  <SnapshotHistory v-else @changed="load" />
 </template>

@@ -4,10 +4,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ..schemas import Currency, SnapshotBatch
+from ..schemas import Currency
 from ..security import DB, Viewer, account_access
-from ..services.entries import latest_snapshot, save_snapshot
-from ..services.money import as_major, decimal_text
+from ..services.money import decimal_text
 from ..services.reporting import asset_allocations, finance_totals, months, pick_ledgers, valuation
 
 router = APIRouter(tags=["Dashboard and analytics"])
@@ -83,28 +82,3 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
         "growth_rate": decimal_text(growth) if growth is not None else None,
         "estimated_expense": None, "unexplained_difference": None,
     }
-
-
-@router.post("/snapshots/preview")
-def preview(item: SnapshotBatch, db: DB, user: Viewer):
-    days = {row.snapshot_date for row in item.items}
-    if len(days) != 1 or len({row.account_id for row in item.items}) != len(item.items):
-        raise HTTPException(422, "Preview requires one date and unique accounts")
-    accounts = [account_access(db, user, row.account_id) for row in item.items]
-    ledgers = pick_ledgers(db, user, list({row.ledger_id for row in accounts}))
-    day = next(iter(days))
-    with db.begin_nested() as savepoint:
-        changes = []
-        for row in item.items:
-            save_snapshot(db, user, row, confirm=True)
-            prior = latest_snapshot(db, row.account_id, day, previous=True)
-            change = None
-            if prior and prior.currency == row.currency:
-                change = decimal_text(row.balance - as_major(prior.balance, prior.currency))
-            changes.append({"id": row.account_id, "change": change})
-        summaries = []
-        for ledger, member in ledgers:
-            result = valuation(db, [(ledger, member)], day, ledger.base_currency)
-            summaries.append({**result["ledgers"][0], "currency": ledger.base_currency})
-        savepoint.rollback()
-        return {"ledgers": summaries, "changes": changes}

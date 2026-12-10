@@ -12,7 +12,10 @@ from conftest import BACKEND
 
 
 @pytest.mark.parametrize("sqlite_encryption", [True, False], indirect=True)
-def test_migration_preserves_snapshots_and_account_references(tmp_path, monkeypatch, sqlite_encryption):
+@pytest.mark.parametrize(("old_admin_name", "new_admin_name"), [("Admin", "Administrator"), ("Wallet Admin", "Wallet Admin")])
+def test_migration_preserves_snapshots_and_account_references(
+    tmp_path, monkeypatch, sqlite_encryption, old_admin_name, new_admin_name,
+):
     url = f"sqlite:///{(tmp_path / 'legacy.sqlite3').as_posix()}"
     monkeypatch.setattr("app.config.DATABASE_URL", url)
     config = Config(str(BACKEND / "alembic.ini"))
@@ -24,7 +27,9 @@ def test_migration_preserves_snapshots_and_account_references(tmp_path, monkeypa
         with Session(engine) as db:
             ledger = Ledger(name="Legacy", type="", description="", base_currency="CNY", icon="", color="")
             user = User(username="owner", password_hash="legacy", display_name="Owner", base_currency="CNY", language="en")
-            db.add_all([ledger, user])
+            admin = User(username="admin", password_hash="original", display_name=old_admin_name,
+                         base_currency="JPY", language="en")
+            db.add_all([ledger, user, admin])
             db.flush()
             sql = (
                 "INSERT INTO accounts (ledger_id, name, type, balance_type, currency, institution, description, icon, "
@@ -52,6 +57,9 @@ def test_migration_preserves_snapshots_and_account_references(tmp_path, monkeypa
             assert columns.isdisjoint({"currency", "balance_type"})
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+            assert connection.exec_driver_sql(
+                "SELECT username, display_name, is_admin, password_hash FROM users ORDER BY username"
+            ).all() == [("admin", new_admin_name, 1, "original"), ("owner", "Owner", 0, "legacy")]
             assert connection.exec_driver_sql(
                 "SELECT account_id, balance, currency, notes FROM account_snapshots ORDER BY id"
             ).all() == [(account, 1234, "JPY", ""), (debt, -1050, "USD", "statement"), (debt, 0, "JPY", "paid")]

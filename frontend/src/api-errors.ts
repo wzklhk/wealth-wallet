@@ -14,6 +14,7 @@ const chineseDetails: Record<string, string> = {
   'A ledger must keep an active owner': '账本必须保留至少一位已启用的所有者',
   'A record cannot change ledgers': '不能变更记录所属的账本',
   'Cannot disable the current administrator': '不能停用当前登录的管理员',
+  'Cannot disable the built-in administrator': '不能停用内置管理员',
   'Cannot read the workbook or CSV': '无法读取工作簿或 CSV',
   'Choose a valid historical range of up to five years': '请选择不超过五年的有效历史区间',
   'Choose a reference rate date up to today': '请选择今天或更早的汇率日期',
@@ -59,6 +60,7 @@ const chineseDetails: Record<string, string> = {
   "Snapshot date is outside the account's lifetime": '快照日期超出账户的有效时间范围',
   'Snapshot date cannot be in the future': '快照日期不能晚于今天',
   'Snapshot date falls on or after the archive date': '快照日期不能等于或晚于归档日期',
+  'Snapshot not found': '找不到该快照',
   'System administrator required': '此操作需要系统管理员权限',
   'The operation conflicts with existing data': '该操作与已有数据冲突',
   'The quote to correct is unavailable': '要修正的汇率已不可用',
@@ -102,6 +104,7 @@ export function translateApiDetail(detail: string) {
 }
 
 const validationPatterns: Array<[RegExp, string]> = [
+  [/^Value error, Each ledger can have only one role$/, '每个账本只能分配一个角色'],
   [/^Value error, Unsupported ISO 4217 currency$/, '不支持该 ISO 4217 币种'],
   [/^Field required$/, '必填字段'],
   [/^Extra inputs are not permitted$/, '不允许额外的字段'],

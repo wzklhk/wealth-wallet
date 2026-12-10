@@ -50,27 +50,42 @@ def latest_snapshot(db: Session, account_id: int, day: date, *, previous=False) 
                      .order_by(Snapshot.snapshot_date.desc()).limit(1))
 
 
-def save_snapshot(db: Session, user: User, item: SnapshotData, *, confirm=False) -> Snapshot:
-    account = account_access(db, user, item.account_id, roles=WRITERS)
-    ledger, _ = ledger_access(db, user, account.ledger_id)
+def snapshot_account_access(db: Session, user: User, account_id: int, *, roles=()) -> Account:
+    if not user.is_admin:
+        return account_access(db, user, account_id, roles=roles)
+    account = db.get(Account, account_id)
+    if account is None:
+        raise HTTPException(404, "Account not found")
+    return account
+
+
+def snapshot_fields(db: Session, user: User, item: SnapshotData, *, existing: Snapshot | None = None) -> dict:
+    account = snapshot_account_access(db, user, item.account_id, roles=WRITERS)
+    fields = {**item.model_dump(), "balance": as_minor(item.balance, item.currency)}
+    # Archiving can leave a snapshot on the archive date. Its balance and notes can still be corrected.
+    if existing and (existing.account_id, existing.snapshot_date) == (account.id, item.snapshot_date):
+        return fields
+    ledger = db.get(Ledger, account.ledger_id)
     day = item.snapshot_date
     if day > date.today() or (account.opened_on and day < account.opened_on):
         raise HTTPException(422, "Snapshot date is outside the account's lifetime")
     if (account.archived_at and day >= account.archived_at) or (ledger.archived_at and day >= ledger.archived_at):
         raise HTTPException(409, "Snapshot date falls on or after the archive date")
-    amount = as_minor(item.balance, item.currency)
-    row = db.scalar(select(Snapshot).where(Snapshot.account_id == account.id, Snapshot.snapshot_date == day))
+    return fields
+
+
+def save_snapshot(db: Session, user: User, item: SnapshotData, *, confirm=False) -> Snapshot:
+    fields = snapshot_fields(db, user, item)
+    row = db.scalar(select(Snapshot).filter_by(account_id=item.account_id, snapshot_date=item.snapshot_date))
     if row:
-        if row.balance == amount and row.currency == item.currency and row.notes == item.notes:
+        if all(getattr(row, key) == value for key, value in fields.items()):
             return row
         if not confirm:
             raise HTTPException(409, "Confirm changes to existing snapshots. Historical reports will recalculate.")
-        row.balance = amount
-        row.currency = item.currency
-        row.notes = item.notes
+        for key, value in fields.items():
+            setattr(row, key, value)
     else:
-        row = Snapshot(account_id=account.id, snapshot_date=day, balance=amount,
-                       currency=item.currency, notes=item.notes, created_by=user.id)
+        row = Snapshot(**fields, created_by=user.id)
         db.add(row)
     db.flush()
     return row
