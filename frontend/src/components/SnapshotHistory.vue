@@ -257,6 +257,7 @@ async function remove(row: Snapshot) {
 
 <style scoped>
 .snapshot-actions { flex-wrap: wrap; }
+.snapshot-card { overflow: hidden; }
 .snapshot-summary {
   display: flex;
   align-items: center;
