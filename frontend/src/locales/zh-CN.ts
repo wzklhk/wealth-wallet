@@ -107,6 +107,8 @@ export default {
     includedLedgers: "纳入总览的账本",
     income: "收入",
     incompleteTrend: "空心点仅汇总可折算的余额。",
+    estimatedConversion: "含汇率估算",
+    estimatedTrend: "缺少当期可用汇率时，使用所选统计日可用的报价估算。",
     incompleteValues: "部分统计数据不完整",
     institution: "机构",
     investable: "可投资",

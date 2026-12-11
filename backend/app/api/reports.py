@@ -7,18 +7,20 @@ from fastapi import APIRouter, HTTPException, Query
 from ..schemas import Currency
 from ..security import DB, Viewer, account_access
 from ..services.money import decimal_text
-from ..services.reporting import asset_allocations, finance_totals, months, pick_ledgers, valuation
+from ..services.reporting import Rates, asset_allocations, finance_totals, months, pick_ledgers, valuation
 
 router = APIRouter(tags=["Dashboard and analytics"])
 
 
-def historical_balances(report: dict) -> dict:
+def historical_balances(report: dict, day: date) -> dict:
     positions = report["accounts"]
     return {
         **{key: report[key] for key in ("net_worth", "assets", "liabilities", "complete",
                                          "known_net_worth", "known_assets", "known_liabilities")},
         "account_count": len(positions),
         "valued_account_count": sum(row["converted"] is not None for row in positions),
+        "estimated": any(any(step["rate_date"] > day for step in row["rate_path"]) and Decimal(row["original"])
+                         for row in positions),
     }
 
 
@@ -53,21 +55,24 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
     ledgers = pick_ledgers(db, user, ledger_id, ledger_type)
     code = currency or (ledgers[0][0].base_currency if ledger_id and len(ledgers) == 1 else user.base_currency)
     filters = dict(account_type=account_type, account_id=account_id)
-    report = valuation(db, ledgers, end, code, **filters)
+    report_rates = Rates(db, end, as_of=True)
+    report = valuation(db, ledgers, end, code, rates=report_rates, **filters)
     baseline_day = since - timedelta(days=1) if start else end.replace(day=1) - timedelta(days=1)
-    previous = valuation(db, ledgers, baseline_day, code, **filters)
+    previous = valuation(db, ledgers, baseline_day, code, rates=Rates(db, baseline_day, as_of=True), **filters)
     ids = [ledger.id for ledger, _ in ledgers]
     finance_options = dict(account_id=account_id, account_type=account_type)
     history = []
     for period_start, period_end in months(since, end):
-        snapshot = report if period_end == end else valuation(db, ledgers, period_end, code, **filters)
+        snapshot = report if period_end == end else valuation(
+            db, ledgers, period_end, code, rates=Rates(db, period_end, as_of=True), fallback_rates=report_rates, **filters,
+        )
         finance = finance_totals(db, ids, period_start, period_end, code, **finance_options)
         history.append({
             "date": period_end,
-            **historical_balances(snapshot),
+            **historical_balances(snapshot, period_end),
             "recorded_income": finance["recorded_income"],
             "recorded_expense": finance["recorded_expense"],
-            "ledgers": [{"id": row["id"], "name": row["name"], **historical_balances(row)}
+            "ledgers": [{"id": row["id"], "name": row["name"], **historical_balances(row, period_end)}
                         for row in snapshot["ledgers"]],
         })
     current_finance = finance_totals(db, ids, end.replace(day=1), end, code, **finance_options)

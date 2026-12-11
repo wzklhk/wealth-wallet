@@ -105,6 +105,8 @@ export default {
     includedLedgers: "Included ledgers",
     income: "Income",
     incompleteTrend: "Hollow points show totals based on balances that could be converted.",
+    estimatedConversion: "Includes estimated conversions",
+    estimatedTrend: "When historical quotes are unavailable, estimates use quotes available on the selected valuation date.",
     incompleteValues: "Some values are incomplete",
     institution: "Institution",
     investable: "Investable",

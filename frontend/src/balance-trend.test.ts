@@ -5,7 +5,7 @@ import type { HistoricalBalance } from './types'
 const missing: HistoricalBalance = {
   assets: null, liabilities: null, net_worth: null, complete: false,
   known_assets: '0.00', known_liabilities: '0.00', known_net_worth: '0.00',
-  account_count: 2, valued_account_count: 0,
+  account_count: 2, valued_account_count: 0, estimated: false,
 }
 
 describe('balance trend', () => {

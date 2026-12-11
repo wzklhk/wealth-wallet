@@ -79,6 +79,7 @@ const hasTrend = computed(() => {
 })
 const hasIncompleteHistory = computed(() => trend.value !== 'cash' &&
   history.value.some(point => point.valued_account_count < point.account_count))
+const hasEstimatedHistory = computed(() => trend.value !== 'cash' && history.value.some(point => point.estimated))
 const chartPalette = computed(() => wallet.dark ? {
   colors: ['#ebc477', '#83c8aa', '#df8c75', '#87bcd5', '#cd9ec2', '#c4c79a', '#a4a5ae'],
   text: '#bdb09e', line: '#3b342a', surface: '#1a1815', area: '#ebc47724',
@@ -95,17 +96,17 @@ function balanceSeries(name: string, key: BalanceKey, points: (HistoricalBalance
     name, type: 'line', showSymbol: true, lineStyle: { width: 2.4 },
     data: points.map(point => ({
       value: Number(balanceTrendAmount(point, key)),
-      symbol: point?.[key] === null ? 'emptyCircle' : 'circle',
-      symbolSize: point?.[key] === null ? 9 : 6,
+      symbol: point?.[key] === null ? 'emptyCircle' : point?.estimated ? 'diamond' : 'circle',
+      symbolSize: point?.[key] === null || point?.estimated ? 9 : 6,
     })),
     tooltip: {
       valueFormatter: (_amount: unknown, index: number) => {
         const point = points[index]
         const amount = fmt(balanceTrendAmount(point, key))
-        if (point?.[key] !== null) return amount
-        return t('dashboard.partialTrendValue', {
+        const value = point?.[key] === null ? t('dashboard.partialTrendValue', {
           amount, valued: point.valued_account_count, total: point.account_count,
-        })
+        }) : amount
+        return point?.estimated ? `${value} · ${t('dashboard.estimatedConversion')}` : value
       },
     },
   }
@@ -201,7 +202,7 @@ const pieOption = computed(() => {
         <article class="metric-card"><div class="metric-top"><span>{{ t('dashboard.totalLiabilities') }}</span><span class="metric-icon peach"><Layers3 :size="20" /></span></div><strong>{{ fmt(report.liabilities) }}</strong><small>{{ t('dashboard.asOf') }} · {{ formatDate(report.date, wallet.language) }}</small></article>
       </div>
       <div class="chart-grid">
-        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p><p v-if="hasTrend && hasIncompleteHistory && !wallet.hidden">{{ t('dashboard.incompleteTrend') }}</p></div>
+        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p><p v-if="hasTrend && hasIncompleteHistory && !wallet.hidden">{{ t('dashboard.incompleteTrend') }}</p><p v-if="hasTrend && hasEstimatedHistory && !wallet.hidden">{{ t('dashboard.estimatedTrend') }}</p></div>
           <el-select v-model="trend" class="chart-select" fit-input-width :aria-label="t('dashboard.chartView')">
             <el-option value="balance" :label="t('dashboard.balances')" />
             <el-option value="ledgers" :label="t('dashboard.byLedger')" />
@@ -258,7 +259,7 @@ const pieOption = computed(() => {
       <article v-if="analytics" class="panel">
         <div class="panel-heading"><div><h2>{{ t('dashboard.historicalComparison') }}</h2><p>{{ t('dashboard.netWorthGrowth') }} · {{ pct(report.growth_rate) }}</p></div></div>
         <div class="table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.assets') }}</th><th>{{ t('common.liabilities') }}</th><th>{{ t('common.netWorth') }}</th><th>{{ t('dashboard.income') }}</th><th>{{ t('dashboard.expense') }}</th></tr></thead>
-          <tbody><tr v-for="point in report.history" :key="point.date"><td>{{ formatDate(point.date, wallet.language) }}</td><td>{{ fmt(point.assets) }}</td><td>{{ fmt(point.liabilities) }}</td><td>{{ fmt(point.net_worth) }}</td><td>{{ fmt(point.recorded_income) }}</td><td>{{ fmt(point.recorded_expense) }}</td></tr></tbody></table></div>
+          <tbody><tr v-for="point in report.history" :key="point.date"><td>{{ formatDate(point.date, wallet.language) }}<small v-if="point.estimated && !wallet.hidden">{{ t('dashboard.estimatedConversion') }}</small></td><td>{{ fmt(point.assets) }}</td><td>{{ fmt(point.liabilities) }}</td><td>{{ fmt(point.net_worth) }}</td><td>{{ fmt(point.recorded_income) }}</td><td>{{ fmt(point.recorded_expense) }}</td></tr></tbody></table></div>
       </article>
     </template>
   </section>

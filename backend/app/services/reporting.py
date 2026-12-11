@@ -14,10 +14,10 @@ from .money import as_major, decimal_text, quantize
 
 
 class Rates:
-    def __init__(self, db: Session, day: date):
+    def __init__(self, db: Session, day: date, *, as_of: bool = False):
         self.edges: dict = defaultdict(dict)
         query = current_rates()
-        if day >= date.today():
+        if as_of or day >= date.today():
             query = query.where(query.selected_columns.rate_date <= day)
         else:
             query = query.where(query.selected_columns.rate_date == day)
@@ -110,7 +110,8 @@ def totals(rows: list[dict], code: str) -> dict:
         }
 
 
-def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, account_id=None) -> dict:
+def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, account_id=None,
+              rates: Rates | None = None, fallback_rates: Rates | None = None) -> dict:
     selected = [(ledger, member) for ledger, member in ledgers if not ledger.archived_at or ledger.archived_at > day]
     latest = select(
         Snapshot.id, Snapshot.account_id,
@@ -127,7 +128,7 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
         query = query.where(Account.type == account_type)
     if account_id is not None:
         query = query.where(Account.id == account_id)
-    rates = Rates(db, day)
+    rates = rates if rates is not None else Rates(db, day)
     factors: dict = {}
     grouped: dict = defaultdict(list)
     all_rows: list = []
@@ -140,7 +141,10 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
             row.update(currency=None, snapshot_date=None, original="0", converted=zero, status="MISSING", issue=None)
         else:
             if snapshot.currency not in factors:
-                factors[snapshot.currency] = rates.factor(snapshot.currency, code)
+                rate, path = rates.factor(snapshot.currency, code)
+                if rate is None and fallback_rates is not None:
+                    rate, path = fallback_rates.factor(snapshot.currency, code)
+                factors[snapshot.currency] = rate, path
             rate, path = factors[snapshot.currency]
             original = as_major(snapshot.balance, snapshot.currency)
             row.update(currency=snapshot.currency, snapshot_date=snapshot.snapshot_date, original=decimal_text(original),

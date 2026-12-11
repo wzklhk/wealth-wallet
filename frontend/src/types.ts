@@ -36,7 +36,7 @@ export interface Totals {
 }
 export interface LedgerTotals extends Totals { id: number; name: string; color: string; accounts: Position[]; is_hidden: boolean }
 export interface HistoricalBalance extends Omit<Totals, 'investable_assets'> {
-  account_count: number; valued_account_count: number
+  account_count: number; valued_account_count: number; estimated: boolean
 }
 export interface History extends HistoricalBalance {
   date: string

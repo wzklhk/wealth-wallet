@@ -561,6 +561,48 @@ def test_monthly_history_uses_zero_when_an_account_has_no_prior_snapshot(admin):
     assert call(admin, "GET", "/snapshots", params={"account_id": empty_account}).json() == []
 
 
+def test_analytics_switches_currency_for_every_month(admin):
+    book = ledger(admin)
+    cash = account(admin, book)
+    card = account(admin, book, "Card")
+    dec, jan, feb, end = date(2024, 12, 31), date(2025, 1, 31), date(2025, 2, 28), date(2025, 3, 15)
+    call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(cash, "840", dec), snapshot(card, "-84", dec), snapshot(cash, "960", feb),
+    ]})
+    latest = quote(admin, "USD", "CNY", "8", feb)
+    quote(admin, "CNY", "USD", "0.1", end + timedelta(days=1))
+
+    params = {"start": "2024-12-01", "day": end, "ledger_id": book}
+    original = call(admin, "GET", "/analytics", params={**params, "currency": "CNY"}).json()
+    assert [point["net_worth"] for point in original["history"]] == ["756.00", "756.00", "876.00", "876.00"]
+
+    recent_only = call(admin, "GET", "/analytics", params={**params, "currency": "USD"}).json()
+    assert [point["net_worth"] for point in recent_only["history"]] == ["94.50", "94.50", "109.50", "109.50"]
+    assert [point["estimated"] for point in recent_only["history"]] == [True, True, False, False]
+
+    quote(admin, "USD", "CNY", "7", jan - timedelta(days=1))
+    result = call(admin, "GET", "/analytics", params={**params, "currency": "USD"}).json()
+    assert result["currency"] == "USD"
+    expected = [
+        (dec, ("105.00", "10.50", "94.50"), True),
+        (jan, ("120.00", "12.00", "108.00"), False),
+        (feb, ("120.00", "10.50", "109.50"), False),
+        (end, ("120.00", "10.50", "109.50"), False),
+    ]
+    for point, (day, amounts, estimated) in zip(result["history"], expected, strict=True):
+        assert point["date"] == day.isoformat()
+        for totals in (point, point["ledgers"][0]):
+            assert (totals["assets"], totals["liabilities"], totals["net_worth"]) == amounts
+            assert totals["complete"] and totals["valued_account_count"] == totals["account_count"] == 2
+            assert totals["estimated"] is estimated
+    assert result["net_worth"] == "109.50"
+    assert result["accounts"][0]["rate_path"][0]["id"] == latest["id"]
+
+    missing = call(admin, "GET", "/analytics", params={**params, "currency": "NPR"}).json()
+    assert all(point["net_worth"] is None and not point["complete"] and not point["estimated"]
+               for point in missing["history"])
+
+
 def test_account_currency_is_configurable_before_any_snapshot(admin):
     book = call(admin, "POST", "/ledgers", status=201, json={"name": "Travel", "base_currency": "EUR"}).json()["id"]
     cash = account(admin, book)
