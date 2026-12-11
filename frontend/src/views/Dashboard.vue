@@ -73,6 +73,8 @@ const fmt = (value: string | null | undefined, code: string | null = report.valu
   money(value, code, wallet.language, wallet.hidden)
 const pct = (value: string | null | undefined) => percentage(value, wallet.language, wallet.hidden)
 const history = computed(() => report.value?.history || [])
+const trendRange = computed(() => trend.value === 'cash' ? undefined
+  : `${history.value[0]?.date}/${history.value.at(-1)?.date}`)
 const hasTrend = computed(() => {
   if (trend.value === 'cash') return history.value.some(point => point.recorded_income != null || point.recorded_expense != null)
   return history.value.some(point => point.ledgers.length > 0)
@@ -112,7 +114,7 @@ function balanceSeries(name: string, key: BalanceKey, points: (HistoricalBalance
   }
 }
 const trendOption = computed(() => {
-  const { colors, text, line, area } = chartPalette.value
+  const { colors, text, line, area, surface } = chartPalette.value
   const points = history.value
   const series = trend.value === 'ledgers'
     ? [...new Map(points.flatMap(point => point.ledgers.map(item => [item.id, item.name] as const)))].map(([id, name]) =>
@@ -129,6 +131,7 @@ const trendOption = computed(() => {
         balanceSeries(t('common.liabilities'), 'liabilities', points),
       ]
   return {
+    backgroundColor: surface,
     color: colors, legend: { bottom: 0, textStyle: { color: text }, itemWidth: 12, itemHeight: 8 },
     grid: { left: 9, right: 12, top: 22, bottom: 34, containLabel: true },
     tooltip: { ...chartTooltip.value, trigger: 'axis' },
@@ -208,7 +211,7 @@ const pieOption = computed(() => {
             <el-option value="ledgers" :label="t('dashboard.byLedger')" />
             <el-option value="cash" :label="t('dashboard.cashFlow')" />
           </el-select></div>
-          <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :label="t('dashboard.monthlyWealthHistory')" />
+          <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :transition-key="trendRange" :label="t('dashboard.monthlyWealthHistory')" />
           <div v-else class="chart-empty"><component :is="wallet.hidden ? EyeOff : LineChart" :size="30" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noHistoryForThisViewYet') }}</p></div>
         </article>
         <article class="panel allocation-panel"><div class="panel-heading"><div><h2>{{ t('dashboard.assetAllocation') }}</h2><p>{{ allocations.some(item => item.amount === null) ? t('dashboard.allocationIncomplete') : t('dashboard.allocationDescription') }}</p></div>
