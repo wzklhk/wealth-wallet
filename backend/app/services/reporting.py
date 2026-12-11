@@ -255,7 +255,7 @@ def months(start: date, end: date):
         day = last + timedelta(days=1)
 
 
-def asset_allocations(report: dict) -> dict:
+def asset_allocations(report: dict, *, include_shares: bool = False) -> dict:
     ledgers = {item["id"]: item for item in report["ledgers"]}
     assets = [row for row in report["accounts"] if Decimal(row["original"]) > 0]
     dimensions = {
@@ -274,9 +274,18 @@ def asset_allocations(report: dict) -> dict:
             groups: dict = defaultdict(list)
             for row in assets:
                 groups[key(row)].append(row["converted"])
-            result[dimension] = [
-                {"name": name, "amount": decimal_text(sum(map(Decimal, amounts), Decimal(0)))
-                 if all(value is not None for value in amounts) else None}
-                for name, amounts in groups.items()
-            ]
+            amounts = {
+                name: sum(map(Decimal, values), Decimal(0)) if all(value is not None for value in values) else None
+                for name, values in groups.items()
+            }
+            total = (sum(amounts.values(), Decimal(0))
+                     if include_shares and all(value is not None for value in amounts.values()) else None)
+            items = []
+            for name, amount in amounts.items():
+                item = {"name": name, "amount": decimal_text(amount) if amount is not None else None}
+                if include_shares:
+                    item["share"] = (decimal_text((amount / total).quantize(Decimal("0.000000000001")))
+                                     if total and amount is not None else None)
+                items.append(item)
+            result[dimension] = items
     return result

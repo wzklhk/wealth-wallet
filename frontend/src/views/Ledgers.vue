@@ -7,8 +7,10 @@ import 'element-plus/es/components/autocomplete/style/css'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
+import GridLayoutPicker from '../components/GridLayoutPicker.vue'
 import LedgerIcon from '../components/LedgerIcon.vue'
 import { formatDate, money } from '../format'
+import { isGridColumns, type GridColumns } from '../grid-layout'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Ledger, LedgerFields, Report, Role } from '../types'
@@ -17,6 +19,8 @@ const { t } = useI18n()
 const wallet = useWallet()
 const showArchived = ref(false)
 const cards = computed(() => wallet.ledgers.filter(row => showArchived.value || !row.is_archived))
+const layoutKey = computed(() => wallet.user ? `wealth-ledger-layout:${wallet.user.id}` : '')
+const layout = ref<GridColumns>(2)
 const estimates = ref<Record<number, Report>>({})
 const error = ref('')
 const mode = ref('')
@@ -33,6 +37,23 @@ const prefs = reactive({include_in_total:true, is_hidden:false, sort_order:0})
 const members = ref<Array<{username:string; display_name:string; role:Role; is_active:boolean}>>([])
 const member = reactive({username:'', role:'VIEWER'})
 const fmt = (value: string | null | undefined, code: string) => money(value, code, wallet.language, wallet.hidden)
+
+watch(layoutKey, key => {
+  layout.value = window.matchMedia('(min-width: 1250px)').matches ? 3
+    : window.matchMedia('(max-width: 470px)').matches ? 1 : 2
+  try {
+    const columns = Number(key ? localStorage.getItem(key) : null)
+    if (isGridColumns(columns)) layout.value = columns
+  } catch { /* The page uses its default layout if storage is unavailable. */ }
+}, { immediate: true })
+
+function setLayout(columns: GridColumns) {
+  layout.value = columns
+  try {
+    if (layoutKey.value) localStorage.setItem(layoutKey.value, String(columns))
+  } catch { /* Keep the selection for the current visit. */ }
+}
+
 function suggestLedgerTypes(query: string) {
   const types = new Set(wallet.ledgers.map(ledger => ledger.type).filter(Boolean))
   return [...types].filter(type => type.toLowerCase().includes(query.toLowerCase())).map(value => ({ value }))
@@ -102,10 +123,13 @@ async function remove(row: Ledger) {
 
 <template>
   <div class="page-heading"><div><h1>{{ t('common.ledgers') }}</h1><p>{{ t('ledgers.description') }}</p></div><button class="button primary" @click="show('form')"><Plus :size="18" />{{ t('ledgers.newLedger') }}</button></div>
-  <div class="filter-bar"><label class="check-label"><input v-model="showArchived" type="checkbox" />{{ t('ledgers.showArchivedLedgers') }}</label></div>
+  <div class="filter-bar ledger-toolbar">
+    <label class="check-label"><input v-model="showArchived" type="checkbox" />{{ t('ledgers.showArchivedLedgers') }}</label>
+    <GridLayoutPicker :model-value="layout" :label="t('ledgers.layout')" @update:model-value="setLayout" />
+  </div>
   <p v-if="!open && error" class="notice error" role="alert">{{ error }}</p>
   <div v-if="!cards.length" class="panel empty"><Layers3 :size="34" /><p>{{ t('ledgers.noLedgers') }}</p></div>
-  <div v-else class="ledger-grid">
+  <div v-else class="layout-grid ledger-grid" :data-columns="layout">
     <article v-for="row in cards" :key="row.id" class="panel ledger-card">
       <div class="ledger-card-top"><LedgerIcon :icon="row.icon" :color="row.color" /><div><h2>{{ row.name }}</h2><p>{{ row.type || t('common.unclassified') }} · {{ row.base_currency }}</p></div><span class="tag">{{ row.is_archived ? t('common.archived') : enumLabel(row.role) }}</span></div>
       <p v-if="row.description">{{ row.description }}</p>
@@ -178,6 +202,18 @@ async function remove(row: Ledger) {
 </template>
 
 <style scoped>
+.ledger-toolbar { justify-content: space-between; }
+.ledger-card { container-type: inline-size; padding: clamp(7px, 1.5vw, 17px); overflow-wrap: anywhere; }
+.ledger-card-top > div { min-width: 0; }
+@container (max-width: 220px) {
+  .ledger-card-top { flex-wrap: wrap; gap: 5px; }
+  .ledger-card-top > div { flex-basis: 48px; }
+  .ledger-card-top .tag { max-width: 100%; white-space: normal; }
+  .ledger-value strong { font-size: 22px; }
+  .ledger-comparison { gap: 5px 10px; }
+  .card-actions .button { white-space: normal; padding-inline: 4px; }
+  .card-actions .icon-button { width: 28px; height: 28px; }
+}
 .ledger-icon-fields { grid-template-columns: minmax(0, 1fr) minmax(62px, .3fr); }
 .ledger-icon-input { display: flex; align-items: center; gap: 8px; }
 .ledger-icon-input input { width: 100%; }

@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 describe('translations', () => {
-  it.each(['en', 'zh-CN'] as const)('renders every message in %s', language => {
+  it.each([['en', 'Save'], ['zh-CN', '保存']] as const)('renders every message in %s', (language, saveLabel) => {
     i18n.global.locale.value = language
     const warn = vi.spyOn(console, 'warn')
     const error = vi.spyOn(console, 'error')
@@ -29,6 +29,7 @@ describe('translations', () => {
         })).not.toBe(key)
       }
     }
+    expect(i18n.global.t('common.save')).toBe(saveLabel)
     expect(warn).not.toHaveBeenCalled()
     expect(error).not.toHaveBeenCalled()
   })

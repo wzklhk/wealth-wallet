@@ -242,7 +242,12 @@ td > input { width: 100%; min-width: 108px; }
 .tabs { display: flex; gap: 19px; border-bottom: 1px solid var(--border); margin-bottom: 17px; overflow-x: auto; }
 .tabs button { flex-shrink: 0; background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; padding: 7px 1px 11px; font-weight: 640; }
 .tabs button.active { color: var(--accent); border-color: var(--accent); }
-.ledger-grid, .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.layout-grid { display: grid; grid-template-columns: repeat(var(--layout-columns), minmax(0, 1fr)); gap: 14px; }
+.layout-grid[data-columns="1"] { --layout-columns: 1; }
+.layout-grid[data-columns="2"] { --layout-columns: 2; }
+.layout-grid[data-columns="3"] { --layout-columns: 3; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.ledger-grid { align-items: start; }
 .ledger-card { padding: 17px; margin: 0; }
 .ledger-card-top { display: flex; align-items: center; gap: 10px; }
 .ledger-card-top > div { flex: 1; }
@@ -323,7 +328,6 @@ td > input { width: 100%; min-width: 108px; }
 .auth-form > p:not(.notice) { color: var(--muted); margin-top: -6px; margin-bottom: 6px; }
 .auth-form input:not([type=checkbox]) { min-height: 44px; }
 .auth-submit { min-height: 46px; margin-top: 4px; }
-@media (min-width: 1250px) { .ledger-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width: 1050px) {
   .sidebar { width: 185px; }
   .workspace { margin-left: 185px; }
@@ -358,7 +362,6 @@ td > input { width: 100%; min-width: 108px; }
   .summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .metric-primary { grid-column: 1 / -1; }
   .metric-card { min-height: 111px; padding: 10px 12px; }
-  .ledger-grid { grid-template-columns: minmax(0,1fr); }
   .mini-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .top-actions { gap: 4px; flex-shrink: 0; }
 }

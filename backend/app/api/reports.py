@@ -39,7 +39,8 @@ def balance_sheet(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Q
 @router.get("/analytics")
 def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query()] = None,
               day: date | None = None, start: date | None = None, currency: Currency | None = None,
-              ledger_type: str | None = None, account_type: str | None = None, account_id: int | None = None):
+              ledger_type: str | None = None, account_type: str | None = None, account_id: int | None = None,
+              include_allocation_history: bool = False):
     end = day or date.today()
     default_start = end.replace(day=1)
     for _ in range(5):
@@ -67,14 +68,17 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
             db, ledgers, period_end, code, rates=Rates(db, period_end, as_of=True), fallback_rates=report_rates, **filters,
         )
         finance = finance_totals(db, ids, period_start, period_end, code, **finance_options)
-        history.append({
+        point = {
             "date": period_end,
             **historical_balances(snapshot, period_end),
             "recorded_income": finance["recorded_income"],
             "recorded_expense": finance["recorded_expense"],
             "ledgers": [{"id": row["id"], "name": row["name"], **historical_balances(row, period_end)}
                         for row in snapshot["ledgers"]],
-        })
+        }
+        if include_allocation_history:
+            point["allocations"] = asset_allocations(snapshot, include_shares=True)
+        history.append(point)
     current_finance = finance_totals(db, ids, end.replace(day=1), end, code, **finance_options)
     with localcontext() as arithmetic:
         arithmetic.prec = 384

@@ -9,7 +9,7 @@ export const router = createRouter({
     { path: '/accounts', component: () => import('./views/Accounts.vue') },
     { path: '/snapshots', component: () => import('./views/Snapshots.vue') },
     { path: '/finance', component: () => import('./views/Finance.vue') },
-    { path: '/analytics', component: Dashboard, props: { analytics: true } },
+    { path: '/analytics', component: () => import('./views/Analytics.vue') },
     { path: '/settings', component: () => import('./views/Settings.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

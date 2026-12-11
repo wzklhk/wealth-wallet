@@ -38,14 +38,17 @@ export interface LedgerTotals extends Totals { id: number; name: string; icon: s
 export interface HistoricalBalance extends Omit<Totals, 'investable_assets'> {
   account_count: number; valued_account_count: number; estimated: boolean
 }
+export interface AssetAllocation { name: string; amount: string | null }
+export interface HistoricalAllocation extends AssetAllocation { share: string | null }
 export interface History extends HistoricalBalance {
   date: string
   recorded_income: string | null; recorded_expense: string | null
   ledgers: Array<HistoricalBalance & {id: number; name: string}>
+  allocations?: Record<string, HistoricalAllocation[]>
 }
 export interface Report extends Totals {
   date: string; currency: string; history: History[]; ledgers: LedgerTotals[]; accounts: Position[]
-  allocations: Record<string, Array<{name: string; amount: string | null}>>
+  allocations: Record<string, AssetAllocation[]>
   issues: Array<{account_id: number; account: string; currency: string | null; target_currency: string; date: string; issue: string}>
   missing_rates: Array<{record_id: number; currency: string; target_currency: string; date: string}>
   recorded_income: string | null; recorded_expense: string | null; recorded_investment_pl: string | null

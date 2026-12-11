@@ -3,8 +3,10 @@ import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CalendarDays, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
+import { allocationDimensions } from '../analytics-charts'
 import { api, errorMessage } from '../api'
 import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
+import { chartPalette as createChartPalette } from '../chart-palette'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import LedgerIcon from '../components/LedgerIcon.vue'
 import { formatDate, localDate, money, percentage } from '../format'
@@ -12,8 +14,6 @@ import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Account, HistoricalBalance, Report } from '../types'
 const Chart = defineAsyncComponent(() => import('../components/Chart.vue'))
-
-const props = defineProps<{ analytics?: boolean }>()
 const { t } = useI18n()
 const wallet = useWallet()
 const route = useRoute()
@@ -50,7 +50,7 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    const data = await api.get<Report>(props.analytics ? '/analytics' : '/dashboard', { params: {
+    const data = await api.get<Report>('/dashboard', { params: {
       day: day.value, start: start.value || undefined, currency: currency.value || undefined,
       ledger_id: ledgerIds.value.length ? ledgerIds.value : undefined, account_id: accountId.value,
       ledger_type: ledgerType.value || undefined, account_type: accountType.value || undefined,
@@ -83,13 +83,7 @@ const hasTrend = computed(() => {
 const hasIncompleteHistory = computed(() => trend.value !== 'cash' &&
   history.value.some(point => point.valued_account_count < point.account_count))
 const hasEstimatedHistory = computed(() => trend.value !== 'cash' && history.value.some(point => point.estimated))
-const chartPalette = computed(() => wallet.dark ? {
-  colors: ['#ebc477', '#83c8aa', '#df8c75', '#87bcd5', '#cd9ec2', '#c4c79a', '#a4a5ae'],
-  text: '#bdb09e', line: '#3b342a', surface: '#1a1815', area: '#ebc47724',
-} : {
-  colors: ['#996b1d', '#297b63', '#ae523e', '#356f98', '#925984', '#6e712f', '#646979'],
-  text: '#685d4d', line: '#ded3c0', surface: '#fffcf5', area: '#996b1d20',
-})
+const chartPalette = computed(() => createChartPalette(wallet.dark))
 const chartTooltip = computed(() => ({
   renderMode: 'richText' as const, backgroundColor: chartPalette.value.surface, borderColor: chartPalette.value.line,
   textStyle: { color: chartPalette.value.text }, valueFormatter: (amount: number | string) => fmt(String(amount)),
@@ -160,8 +154,8 @@ const pieOption = computed(() => {
 <template>
   <section>
     <div class="page-heading">
-      <div><h1>{{ analytics ? t('common.analytics') : t('dashboard.wealthOverview') }}</h1>
-        <p>{{ analytics ? t('dashboard.analyticsDescription') : t('dashboard.overviewDescription') }}</p></div>
+      <div><h1>{{ t('dashboard.wealthOverview') }}</h1>
+        <p>{{ t('dashboard.overviewDescription') }}</p></div>
       <RouterLink class="button primary" :to="{ path: '/snapshots', query: { mode: 'batch' } }"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
     </div>
     <div class="filter-bar">
@@ -217,13 +211,7 @@ const pieOption = computed(() => {
         </article>
         <article class="panel allocation-panel"><div class="panel-heading"><div><h2>{{ t('dashboard.assetAllocation') }}</h2><p>{{ allocations.some(item => item.amount === null) ? t('dashboard.allocationIncomplete') : t('dashboard.allocationDescription') }}</p></div>
           <el-select v-model="dimension" class="chart-select" fit-input-width :aria-label="t('dashboard.allocationDimension')">
-            <el-option value="account_type" :label="t('common.accountType')" />
-            <el-option value="ledger" :label="t('common.ledger')" />
-            <el-option value="ledger_type" :label="t('common.ledgerType')" />
-            <el-option value="account" :label="t('common.account')" />
-            <el-option value="currency" :label="t('common.currency')" />
-            <el-option value="institution" :label="t('dashboard.institution')" />
-            <el-option value="investable" :label="t('dashboard.investable')" />
+            <el-option v-for="(label, value) in allocationDimensions" :key="value" :value="value" :label="t(label)" />
           </el-select></div>
           <Chart v-if="!wallet.hidden && allocations.some(item => Number(item.amount) > 0)" class="donut" :option="pieOption" :label="t('dashboard.assetAllocation')" />
           <div v-else class="chart-empty donut-empty"><component :is="wallet.hidden ? EyeOff : Layers3" :size="28" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noValuedAssetsYet') }}</p></div>
@@ -259,11 +247,6 @@ const pieOption = computed(() => {
           <div><small>{{ t('dashboard.estimatedExpense') }}</small><strong>{{ fmt(report.estimated_expense) }}</strong></div>
           <div><small>{{ t('dashboard.unexplainedDifference') }}</small><strong>{{ fmt(report.unexplained_difference) }}</strong></div>
         </div>
-      </article>
-      <article v-if="analytics" class="panel">
-        <div class="panel-heading"><div><h2>{{ t('dashboard.historicalComparison') }}</h2><p>{{ t('dashboard.netWorthGrowth') }} · {{ pct(report.growth_rate) }}</p></div></div>
-        <div class="table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.assets') }}</th><th>{{ t('common.liabilities') }}</th><th>{{ t('common.netWorth') }}</th><th>{{ t('dashboard.income') }}</th><th>{{ t('dashboard.expense') }}</th></tr></thead>
-          <tbody><tr v-for="point in report.history" :key="point.date"><td>{{ formatDate(point.date, wallet.language) }}<small v-if="point.estimated && !wallet.hidden">{{ t('dashboard.estimatedConversion') }}</small></td><td>{{ fmt(point.assets) }}</td><td>{{ fmt(point.liabilities) }}</td><td>{{ fmt(point.net_worth) }}</td><td>{{ fmt(point.recorded_income) }}</td><td>{{ fmt(point.recorded_expense) }}</td></tr></tbody></table></div>
       </article>
     </template>
   </section>

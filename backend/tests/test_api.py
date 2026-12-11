@@ -721,6 +721,45 @@ def test_analytics_switches_currency_for_every_month(admin):
                for point in missing["history"])
 
 
+def test_allocation_history_uses_complete_positive_assets_and_respects_access(app, admin):
+    shared = ledger(admin)
+    private = ledger(admin, "Private")
+    savings = account(admin, shared, type="Deposits")
+    fund = account(admin, shared, "Fund", type="Investments")
+    card = account(admin, shared, "Credit card", type="Credit")
+    other = account(admin, private, "Other", type="Private assets")
+    feb, mar, apr = date(2025, 2, 28), date(2025, 3, 31), date(2025, 4, 12)
+    call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(savings, 100, feb), snapshot(card, -50, feb), snapshot(other, 300, feb),
+        snapshot(fund, 300, mar), snapshot(fund, 300, apr, currency="USD"),
+    ]})
+    user(admin)
+    member(admin, shared, "VIEWER")
+
+    params = {"day": apr, "start": "2025-01-01", "include_allocation_history": True}
+    with TestClient(app, headers=HEADERS) as viewer:
+        sign_in(viewer, "member")
+        history = call(viewer, "GET", "/analytics", params=params).json()["history"]
+        assert [point["allocations"]["account_type"] for point in history] == [
+            [],
+            [{"name": "Deposits", "amount": "100.00", "share": "1.000000000000"}],
+            [{"name": "Deposits", "amount": "100.00", "share": "0.250000000000"},
+             {"name": "Investments", "amount": "300.00", "share": "0.750000000000"}],
+            [{"name": "Deposits", "amount": "100.00", "share": None},
+             {"name": "Investments", "amount": None, "share": None}],
+        ]
+        assert history[2]["allocations"]["ledger"] == [
+            {"name": "Family", "amount": "400.00", "share": "1.000000000000"},
+        ]
+        filtered = call(viewer, "GET", "/analytics", params={**params, "account_type": "Deposits"}).json()
+        assert filtered["history"][-1]["allocations"]["account_type"] == [
+            {"name": "Deposits", "amount": "100.00", "share": "1.000000000000"},
+        ]
+        call(viewer, "GET", "/analytics", params={**params, "ledger_id": private}, status=404)
+        lightweight = call(viewer, "GET", "/dashboard", params={"day": apr}).json()
+        assert "allocations" not in lightweight["history"][-1]
+
+
 def test_account_currency_is_configurable_before_any_snapshot(admin):
     book = call(admin, "POST", "/ledgers", status=201, json={"name": "Travel", "base_currency": "EUR"}).json()["id"]
     cash = account(admin, book)
