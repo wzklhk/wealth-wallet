@@ -6,6 +6,7 @@ import { ArrowUpRight, CalendarDays, CircleAlert, EyeOff, Landmark, Layers3, Lin
 import { api, errorMessage } from '../api'
 import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
 import CurrencySelect from '../components/CurrencySelect.vue'
+import LedgerIcon from '../components/LedgerIcon.vue'
 import { formatDate, localDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
@@ -236,7 +237,7 @@ const pieOption = computed(() => {
           <el-collapse-item v-for="ledger in report.ledgers" :key="ledger.id" :name="ledger.id">
             <template #title>
               <span class="ledger-row">
-                <span class="ledger-icon" :style="{color: ledger.color}"><Layers3 :size="19" /></span><span class="ledger-row-name"><strong>{{ ledger.name }}</strong><small>{{ t('common.accountCount', ledger.accounts.length) }}</small></span>
+                <LedgerIcon :icon="ledger.icon" :color="ledger.color" /><span class="ledger-row-name"><strong>{{ ledger.name }}</strong><small>{{ t('common.accountCount', ledger.accounts.length) }}</small></span>
                 <span class="ledger-row-amount"><strong>{{ fmt(ledger.net_worth) }}</strong><small>{{ t('common.netWorth') }}</small></span>
               </span>
             </template>

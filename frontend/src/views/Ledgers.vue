@@ -7,6 +7,7 @@ import 'element-plus/es/components/autocomplete/style/css'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
+import LedgerIcon from '../components/LedgerIcon.vue'
 import { formatDate, money } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
@@ -23,6 +24,11 @@ const open = ref(false)
 const busy = ref(false)
 const selected = ref<Ledger>()
 const fields = reactive<LedgerFields>({name:'', type:'', description:'', base_currency:'CNY', icon:'', color:'#5b48e6'})
+const iconOptions = [
+  ['', 'defaultIcon'], ['💰', 'moneyIcon'], ['🏠', 'homeIcon'], ['🏦', 'bankIcon'],
+  ['💳', 'cardIcon'], ['💼', 'workIcon'], ['📈', 'investmentsIcon'], ['🎯', 'goalIcon'],
+  ['🛒', 'shoppingIcon'], ['✈️', 'travelIcon'], ['🎓', 'educationIcon'], ['🎁', 'giftIcon'],
+] as const
 const prefs = reactive({include_in_total:true, is_hidden:false, sort_order:0})
 const members = ref<Array<{username:string; display_name:string; role:Role; is_active:boolean}>>([])
 const member = reactive({username:'', role:'VIEWER'})
@@ -101,7 +107,7 @@ async function remove(row: Ledger) {
   <div v-if="!cards.length" class="panel empty"><Layers3 :size="34" /><p>{{ t('ledgers.noLedgers') }}</p></div>
   <div v-else class="ledger-grid">
     <article v-for="row in cards" :key="row.id" class="panel ledger-card">
-      <div class="ledger-card-top"><span class="ledger-icon" :style="{color:row.color}"><Layers3 :size="22" /></span><div><h2>{{ row.name }}</h2><p>{{ row.type || t('common.unclassified') }} · {{ row.base_currency }}</p></div><span class="tag">{{ row.is_archived ? t('common.archived') : enumLabel(row.role) }}</span></div>
+      <div class="ledger-card-top"><LedgerIcon :icon="row.icon" :color="row.color" /><div><h2>{{ row.name }}</h2><p>{{ row.type || t('common.unclassified') }} · {{ row.base_currency }}</p></div><span class="tag">{{ row.is_archived ? t('common.archived') : enumLabel(row.role) }}</span></div>
       <p v-if="row.description">{{ row.description }}</p>
       <div class="ledger-value"><small>{{ t('common.netWorth') }}</small><strong>{{ fmt(estimates[row.id]?.net_worth,row.base_currency) }}</strong></div>
       <div class="ledger-comparison"><span>{{ t('common.assets') }} <strong>{{ fmt(estimates[row.id]?.assets,row.base_currency) }}</strong></span><span>{{ t('common.liabilities') }} <strong>{{ fmt(estimates[row.id]?.liabilities,row.base_currency) }}</strong></span></div>
@@ -128,7 +134,24 @@ async function remove(row: Ledger) {
         </label>
         <label>{{ t('ledgers.baseCurrency') }}<CurrencySelect v-model="fields.base_currency" :label="t('ledgers.baseCurrency')" /></label>
       </div>
-      <div class="form-grid"><label>{{ t('ledgers.iconLabel') }}<input v-model.trim="fields.icon" maxlength="120" /></label><label>{{ t('ledgers.color') }}<input v-model="fields.color" type="color" /></label></div>
+      <div class="form-grid ledger-icon-fields">
+        <label for="ledger-icon-input">{{ t('ledgers.iconLabel') }}
+          <span class="ledger-icon-input">
+            <LedgerIcon :icon="fields.icon" :color="fields.color" />
+            <input id="ledger-icon-input" v-model.trim="fields.icon" maxlength="120"
+              :placeholder="t('ledgers.iconPlaceholder')" />
+          </span>
+        </label>
+        <label>{{ t('ledgers.color') }}<input v-model="fields.color" type="color" /></label>
+      </div>
+      <div class="ledger-icon-options" role="group" :aria-label="t('ledgers.iconOptions')">
+        <button v-for="[icon, label] in iconOptions" :key="label" type="button"
+          :aria-label="t(`ledgers.${label}`)" :title="t(`ledgers.${label}`)"
+          :aria-pressed="fields.icon === icon" @click="fields.icon = icon">
+          <span v-if="icon" aria-hidden="true">{{ icon }}</span>
+          <Layers3 v-else :size="18" aria-hidden="true" />
+        </button>
+      </div>
       <label>{{ t('common.description') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label>
       <button class="button primary form-submit" :disabled="busy">{{ t('ledgers.saveLedger') }}</button>
     </form>
@@ -153,3 +176,26 @@ async function remove(row: Ledger) {
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
   </el-dialog>
 </template>
+
+<style scoped>
+.ledger-icon-fields { grid-template-columns: minmax(0, 1fr) minmax(62px, .3fr); }
+.ledger-icon-input { display: flex; align-items: center; gap: 8px; }
+.ledger-icon-input input { width: 100%; }
+.ledger-icon-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ledger-icon-options button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+  font: 19px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.ledger-icon-options button:hover, .ledger-icon-options button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+</style>

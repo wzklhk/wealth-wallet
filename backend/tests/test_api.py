@@ -273,6 +273,23 @@ def test_login_throttles_and_disabling_revokes_sessions(app, admin):
         call(another, "GET", "/users/me", status=401)
 
 
+def test_ledger_emoji_can_be_created_updated_and_reset(admin):
+    fields = {"name": "Family", "icon": "✈️"}
+    created = call(admin, "POST", "/ledgers", status=201, json=fields).json()
+    path = f"/ledgers/{created['id']}"
+    assert created["icon"] == "✈️"
+    assert call(admin, "GET", "/ledgers").json()[0]["icon"] == "✈️"
+
+    changed = {**fields, "icon": "👨‍👩‍👧‍👦"}
+    assert call(admin, "PUT", path, json=changed).json()["icon"] == changed["icon"]
+    assert call(admin, "GET", "/dashboard").json()["ledgers"][0]["icon"] == changed["icon"]
+    assert call(admin, "GET", "/analytics", params={"ledger_id": created["id"]}).json()["ledgers"][0]["icon"] == changed["icon"]
+
+    call(admin, "PUT", path, json={**fields, "icon": ""})
+    assert call(admin, "GET", path).json()["icon"] == ""
+    assert call(admin, "GET", "/dashboard").json()["ledgers"][0]["icon"] == ""
+
+
 def test_roles_scope_reports_editing_and_export(app, admin):
     private = ledger(admin, "Private")
     shared = ledger(admin)
@@ -285,6 +302,9 @@ def test_roles_scope_reports_editing_and_export(app, admin):
     with TestClient(app, headers=HEADERS) as another:
         sign_in(another, "member")
         assert [row["id"] for row in call(another, "GET", "/ledgers").json()] == [shared]
+        icon_change = {"name": "Family", "icon": "🔒"}
+        call(another, "PUT", f"/ledgers/{private}", status=404, json=icon_change)
+        call(another, "PUT", f"/ledgers/{shared}", status=403, json=icon_change)
         assert [row["id"] for row in call(another, "GET", "/accounts").json()] == [savings]
         assert call(another, "GET", "/snapshots/draft", params={"day": today}).json() == []
         assert call(another, "GET", "/analytics/balance-sheet", params={"ledger_id": shared}).json()["net_worth"] == "250.00"
@@ -304,6 +324,8 @@ def test_roles_scope_reports_editing_and_export(app, admin):
         assert result["net_worth"] == "250.00" and len(result["ledgers"]) == 1
         assert call(admin, "GET", "/dashboard").json()["net_worth"] == "1150.00"
         member(admin, shared, "EDITOR")
+        call(another, "PUT", f"/ledgers/{shared}", status=403, json=icon_change)
+        assert call(another, "GET", f"/ledgers/{shared}").json()["icon"] == ""
         assert [row["id"] for row in call(another, "GET", "/snapshots/draft", params={"day": today}).json()] == [savings]
         updated = call(another, "PUT", f"/accounts/{savings}", json={"name": "Checking", "currency": "USD"}).json()
         assert (updated["currency"], updated["latest"]["currency"]) == ("USD", "CNY")
@@ -844,7 +866,7 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     call(admin, "PATCH", "/users/me/language", status=204, json={"language": "zh-CN"})
     day = date.today()
     content = {
-        "Ledgers": [{"ledger_key": "l", "name": "=Literal Ledger"}],
+        "Ledgers": [{"ledger_key": "l", "name": "=Literal Ledger", "icon": "🏦"}],
         "Accounts": [{"ledger_key": "l", "account_key": "a", "name": "Cash", "currency": "USD"}],
         "Account Snapshots": [
             {"account_key": "a", "snapshot_date": day, "balance": "120.05", "currency": "USD",
@@ -873,6 +895,7 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     workbook = load_workbook(BytesIO(result.content), data_only=False)
     literal = workbook["Ledgers"]["B2"]
     assert literal.value == "=Literal Ledger" and literal.data_type == "s"
+    assert dict(zip(*workbook["Ledgers"].values))["图标"] == "🏦"
     assert len(workbook.sheetnames) == 8
     assert dict(zip(*workbook["Accounts"].values))["币种"] == "USD"
     snapshot_rows = list(workbook["Account Snapshots"].values)
@@ -888,6 +911,7 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     reimport = call(admin, "POST", "/imports", files={"file": ("export.xlsx", result.content)}).json()
     assert not reimport["errors"] and reimport["counts"]["Account Snapshots"]["existing"] == 2
     export = call(admin, "GET", "/exports/json").json()
+    assert export["Ledgers"][0]["icon"] == "🏦"
     assert export["Accounts"][0]["currency"] == "USD"
     assert [row["currency"] for row in export["Account Snapshots"]] == ["JPY", "USD"]
 
