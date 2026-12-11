@@ -111,11 +111,11 @@ def save_rate(db: Session, item: RateData) -> ExchangeRate:
         arithmetic.prec = 64
         normalized = decimal_text(item.rate.normalize())
     if existing:
-        if item.correct_id is None and (
-            existing.base_currency == item.base_currency and existing.quote_currency == item.quote_currency
-            and existing.rate == normalized and existing.source == item.source
-        ):
-            return existing
+        if item.correct_id is None:
+            if (existing.base_currency == item.base_currency and existing.quote_currency == item.quote_currency
+                    and existing.rate == normalized and existing.source == item.source):
+                return existing
+            raise HTTPException(409, "A quote already exists for this currency pair and date")
         if item.correct_id != existing.id or not item.confirm_history_change:
             raise HTTPException(409, "Confirm a correction to the current quote. Historical reports may change.")
     elif item.correct_id:

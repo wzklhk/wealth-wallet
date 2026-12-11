@@ -13,6 +13,7 @@ const chineseDetails: Record<string, string> = {
   "Assign another active owner for this user's ledgers first": '请先为该用户的账本指定另一位已启用的所有者',
   'A ledger must keep an active owner': '账本必须保留至少一位已启用的所有者',
   'A record cannot change ledgers': '不能变更记录所属的账本',
+  'A quote already exists for this currency pair and date': '该币种对在所选日期已有汇率',
   'Cannot disable the current administrator': '不能停用当前登录的管理员',
   'Cannot disable the built-in administrator': '不能停用内置管理员',
   'Cannot read the workbook or CSV': '无法读取工作簿或 CSV',

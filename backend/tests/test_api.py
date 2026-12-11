@@ -67,7 +67,32 @@ def test_currency_names_are_available_before_sign_in(app):
         assert names["USD"] == {"en": "US Dollar", "zh-CN": "美元"}
 
 
-def test_fetch_reference_rate_for_admin_without_saving(app, admin, monkeypatch):
+def test_regular_user_can_add_shared_rates_but_cannot_correct_them(app, admin):
+    path = "/exchange-rates"
+    data = {"base_currency": "USD", "quote_currency": "CNY", "rate": "7.125",
+            "rate_date": "2025-01-04", "source": "Test"}
+    user(admin)
+    with TestClient(app, headers=HEADERS) as another:
+        call(another, "POST", path, status=401, json=data)
+        sign_in(another, "member")
+        saved = call(another, "POST", path, status=201, json=data).json()
+        assert {key: saved[key] for key in data} == data
+        assert call(another, "POST", path, status=201, json=data).json()["id"] == saved["id"]
+
+        changed = {**data, "rate": "7.25", "confirm_history_change": True}
+        duplicate = call(another, "POST", path, status=409, json=changed).json()
+        assert duplicate["detail"] == "A quote already exists for this currency pair and date"
+        call(another, "POST", path, status=409, json={**data, "base_currency": "CNY", "quote_currency": "USD"})
+        correction = {**changed, "correct_id": saved["id"]}
+        call(another, "POST", path, status=403, json=correction)
+        assert call(admin, "GET", path).json() == [{**saved, "is_current": True}]
+
+    fixed = call(admin, "POST", path, status=201, json=correction).json()
+    assert fixed["rate"] == "7.25" and fixed["supersedes_id"] == saved["id"]
+    assert call(admin, "GET", path).json() == [{**fixed, "is_current": True}, {**saved, "is_current": False}]
+
+
+def test_fetch_reference_rate_for_regular_user_without_saving(app, admin, monkeypatch):
     calls = []
 
     def connect(request, *, timeout):
@@ -81,18 +106,17 @@ def test_fetch_reference_rate_for_admin_without_saving(app, admin, monkeypatch):
     with TestClient(app, headers=HEADERS) as another:
         call(another, "GET", path, status=401, params=params)
         sign_in(another, "member")
-        call(another, "GET", path, status=403, params=params)
-    call(admin, "GET", path, status=422, params={**params, "quote_currency": "USD"})
-    call(admin, "GET", path, status=422, params={**params, "day": date.today() + timedelta(days=1)})
-    assert calls == []
+        call(another, "GET", path, status=422, params={**params, "quote_currency": "USD"})
+        call(another, "GET", path, status=422, params={**params, "day": date.today() + timedelta(days=1)})
+        assert calls == []
 
-    result = call(admin, "GET", path, params=params).json()
-    assert calls == [("https://api.frankfurter.dev/v2/rate/USD/CNY?date=2025-01-04", 5)]
-    assert result == {"base_currency": "USD", "quote_currency": "CNY", "rate_date": "2025-01-03",
-                      "rate": "7.1234567890123456", "source": "Frankfurter"}
-    assert call(admin, "GET", "/exchange-rates").json() == []
-    saved = call(admin, "POST", "/exchange-rates", status=201, json=result).json()
-    assert {key: saved[key] for key in result} == result
+        result = call(another, "GET", path, params=params).json()
+        assert calls == [("https://api.frankfurter.dev/v2/rate/USD/CNY?date=2025-01-04", 5)]
+        assert result == {"base_currency": "USD", "quote_currency": "CNY", "rate_date": "2025-01-03",
+                          "rate": "7.1234567890123456", "source": "Frankfurter"}
+        assert call(another, "GET", "/exchange-rates").json() == []
+        saved = call(another, "POST", "/exchange-rates", status=201, json=result).json()
+        assert {key: saved[key] for key in result} == result
 
 
 def test_reference_rate_handles_provider_failures(admin, monkeypatch):

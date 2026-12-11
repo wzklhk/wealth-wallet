@@ -161,7 +161,7 @@ function exportFile(format: string) {
   </template>
 
   <article v-else-if="tab === 'rates'" class="panel">
-    <div class="panel-heading"><div><h2>{{ t('settings.exchangeRateHistory') }}</h2><p>{{ t('settings.rateDescription') }}</p></div><button v-if="wallet.user?.is_admin" class="button primary compact" @click="openRate()"><Plus :size="17" />{{ t('settings.newRate') }}</button></div>
+    <div class="panel-heading"><div><h2>{{ t('settings.exchangeRateHistory') }}</h2><p>{{ t('settings.rateDescription') }}</p></div><button class="button primary compact" @click="openRate()"><Plus :size="17" />{{ t('settings.newRate') }}</button></div>
     <div class="filter-bar panel-form">
       <label class="filter-label filter-control">{{ t('common.date') }}<input v-model="rateDay" type="date" /></label>
       <CurrencySelect v-model="rateCurrency" class="filter-control" :label="t('common.currency')" :placeholder="t('common.allCurrencies')" clearable />

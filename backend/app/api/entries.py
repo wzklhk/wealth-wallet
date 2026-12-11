@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from ..models import ExchangeRate, FinancialRecord, Membership, now
 from ..schemas import CURRENCIES, Currency, Language, RateData, RateQuote, RecordData
-from ..security import Admin, DB, WRITERS, Viewer, ledger_access
+from ..security import DB, WRITERS, Viewer, ledger_access, require_admin
 from ..services.entries import money_values, record_fields, save_rate, values
 from ..services.rate_quotes import fetch_reference_rate
 
@@ -48,14 +48,16 @@ def exchange_rates(db: DB, user: Viewer, day: date | None = None, currency: Curr
 
 
 @router.post("/exchange-rates", status_code=201)
-def create_rate(item: RateData, db: DB, admin: Admin):
+def create_rate(item: RateData, db: DB, user: Viewer):
+    if item.correct_id is not None:
+        require_admin(user)
     row = save_rate(db, item)
     db.commit()
     return values(row)
 
 
 @router.get("/exchange-rates/quote")
-def reference_rate(db: DB, _admin: Admin, base_currency: Currency, quote_currency: Currency, day: date) -> RateQuote:
+def reference_rate(db: DB, _user: Viewer, base_currency: Currency, quote_currency: Currency, day: date) -> RateQuote:
     if base_currency == quote_currency:
         raise HTTPException(422, "Choose two different currencies")
     if day > date.today():
