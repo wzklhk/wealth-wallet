@@ -73,3 +73,11 @@ export function readAnalyticsTemplates(raw: string | null): AnalyticsTemplate[] 
 export function hasTemplateName(templates: AnalyticsTemplate[], name: string) {
   return templates.some(template => template.name.toLowerCase() === name.toLowerCase())
 }
+
+export function replaceAnalyticsTemplate(templates: AnalyticsTemplate[], replacement: AnalyticsTemplate) {
+  const index = templates.findIndex(template => template.name === replacement.name)
+  if (index < 0) return undefined
+  const updated = [...templates]
+  updated[index] = replacement
+  return updated
+}

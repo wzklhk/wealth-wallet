@@ -3,10 +3,10 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { BookmarkPlus, ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
+import { BookmarkCheck, BookmarkPlus, ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
 import { isSnapshotChart, readChartWorkspace, type ChartWorkspace } from '../analytics-charts'
 import {
-  analyticsPeriods, copyAnalyticsSetup, hasTemplateName, readAnalyticsTemplates, templateNameLimit,
+  analyticsPeriods, copyAnalyticsSetup, hasTemplateName, readAnalyticsTemplates, replaceAnalyticsTemplate, templateNameLimit,
   type AnalyticsQuery, type AnalyticsTemplate,
 } from '../analytics-templates'
 import { api, errorMessage } from '../api'
@@ -46,7 +46,9 @@ const templatesKey = computed(() => wallet.user ? `wealth-analytics-templates:${
 const workspace = shallowRef<ChartWorkspace>(readChartWorkspace(null))
 const templates = shallowRef<AnalyticsTemplate[]>([])
 const templateDialogOpen = ref(false)
+const overwriteTemplate = ref(false)
 const templateName = ref('')
+const targetTemplate = ref('')
 const templateError = ref('')
 const hasCharts = computed(() => workspace.value.charts.length > 0)
 const allocationHistory = computed(() =>
@@ -98,24 +100,34 @@ function applyQuery() {
   expanded.value = false
 }
 
-function openTemplateDialog() {
+function openTemplateDialog(overwrite: boolean) {
+  overwriteTemplate.value = overwrite
   templateName.value = ''
+  targetTemplate.value = ''
   templateError.value = ''
   templateDialogOpen.value = true
 }
 
 function saveTemplate() {
-  const name = templateName.value.trim()
+  const overwrite = overwriteTemplate.value
+  const name = overwrite ? targetTemplate.value : templateName.value.trim()
   const key = templatesKey.value
   if (!key || !name || name.length > templateNameLimit) return
   try {
     const saved = readAnalyticsTemplates(localStorage.getItem(key))
-    if (hasTemplateName(saved, name)) {
+    if (!overwrite && hasTemplateName(saved, name)) {
       templates.value = saved
       templateError.value = t('analytics.templateNameTaken')
       return
     }
-    const next = [...saved, { name, ...copyAnalyticsSetup(applied.value, workspace.value) }]
+    const snapshot = { name, ...copyAnalyticsSetup(applied.value, workspace.value) }
+    const next = overwrite ? replaceAnalyticsTemplate(saved, snapshot) : [...saved, snapshot]
+    if (!next) {
+      templates.value = saved
+      targetTemplate.value = ''
+      templateError.value = t('analytics.templateUnavailable')
+      return
+    }
     localStorage.setItem(key, JSON.stringify(next))
     templates.value = next
   } catch {
@@ -123,7 +135,7 @@ function saveTemplate() {
     return
   }
   templateDialogOpen.value = false
-  ElMessage.success(t('analytics.templateSaved'))
+  ElMessage.success(t(overwrite ? 'analytics.templateUpdated' : 'analytics.templateSaved'))
 }
 
 function restoreTemplate(name: string) {
@@ -192,8 +204,11 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
           @change="restoreTemplate">
           <el-option v-for="template in templates" :key="template.name" :label="template.name" :value="template.name" />
         </el-select>
-        <button type="button" class="button secondary" @click="openTemplateDialog">
+        <button type="button" class="button secondary" @click="openTemplateDialog(false)">
           <BookmarkPlus :size="17" aria-hidden="true" />{{ t('analytics.saveAsTemplate') }}
+        </button>
+        <button type="button" class="button secondary" :disabled="templates.length === 0" @click="openTemplateDialog(true)">
+          <BookmarkCheck :size="17" aria-hidden="true" />{{ t('analytics.saveToTemplate') }}
         </button>
       </div>
     </div>
@@ -266,16 +281,25 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
       @update:charts="saveWorkspace({ ...workspace, charts: $event })"
       @update:layout="saveWorkspace({ ...workspace, layout: $event })" />
 
-    <el-dialog v-model="templateDialogOpen" :title="t('analytics.saveAsTemplate')" width="min(460px, 94vw)">
+    <el-dialog v-model="templateDialogOpen"
+      :title="t(overwriteTemplate ? 'analytics.saveToTemplate' : 'analytics.saveAsTemplate')" width="min(460px, 94vw)">
       <form class="data-form" @submit.prevent="saveTemplate">
-        <p class="muted">{{ t('analytics.templateContents') }}</p>
-        <label>{{ t('analytics.templateName') }}
+        <p class="muted">{{ t(overwriteTemplate ? 'analytics.templateOverwriteContents' : 'analytics.templateContents') }}</p>
+        <label v-if="overwriteTemplate">{{ t('analytics.targetTemplate') }}
+          <el-select v-model="targetTemplate" :aria-label="t('analytics.targetTemplate')"
+            :placeholder="t('analytics.selectTemplate')" filterable @change="templateError = ''">
+            <el-option v-for="template in templates" :key="template.name" :label="template.name" :value="template.name" />
+          </el-select>
+        </label>
+        <label v-else>{{ t('analytics.templateName') }}
           <input v-model="templateName" :maxlength="templateNameLimit" required @input="templateError = ''" />
         </label>
         <p v-if="templateError" class="notice error" role="alert">{{ templateError }}</p>
         <div class="query-actions">
           <button type="button" class="button secondary" @click="templateDialogOpen = false">{{ t('common.cancel') }}</button>
-          <button type="submit" class="button primary" :disabled="!templateName.trim()">{{ t('common.save') }}</button>
+          <button type="submit" class="button primary" :disabled="overwriteTemplate ? !targetTemplate : !templateName.trim()">
+            {{ t(overwriteTemplate ? 'analytics.overwriteTemplate' : 'common.save') }}
+          </button>
         </div>
       </form>
     </el-dialog>
@@ -298,7 +322,7 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
 .query-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 560px) {
   .template-actions { width: 100%; }
-  .template-picker { flex: 1 1 145px; }
+  .template-picker { flex: 1 1 100%; }
   .query-summary { order: 1; flex-basis: 100%; }
   .query-chevron { margin-left: auto; }
 }

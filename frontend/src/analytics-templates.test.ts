@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChartWorkspace } from './analytics-charts'
-import { copyAnalyticsSetup, readAnalyticsTemplates, type AnalyticsQuery } from './analytics-templates'
+import { copyAnalyticsSetup, readAnalyticsTemplates, replaceAnalyticsTemplate, type AnalyticsQuery } from './analytics-templates'
 
 const query: AnalyticsQuery = {
   day: '2026-02-28', period: 'custom', start: '2025-08-01', ledgerIds: [6, 8],
@@ -33,6 +33,17 @@ describe('analytics templates', () => {
     restored.workspace.charts.reverse()
     expect(saved).toEqual({ query, workspace })
     expect(restored).not.toEqual(saved)
+  })
+
+  it('overwrites only the selected template and preserves its position', () => {
+    const original = { name: 'Monthly', ...copyAnalyticsSetup(query, workspace) }
+    const other = { name: 'Annual', ...copyAnalyticsSetup(query, workspace) }
+    const updated = { name: original.name, ...copyAnalyticsSetup({ ...query, currency: 'EUR' }, { charts: [], layout: 1 }) }
+    const saved = [original, other]
+
+    expect(replaceAnalyticsTemplate(saved, updated)).toEqual([updated, other])
+    expect(saved).toEqual([original, other])
+    expect(replaceAnalyticsTemplate(saved, { ...updated, name: 'Missing' })).toBeUndefined()
   })
 
   it('skips invalid or duplicate templates without broadening an invalid saved scope', () => {
