@@ -3,6 +3,7 @@ import type en from './en'
 export default {
   accounts: {
     confirmArchive: "归档账户并从当前估值中移除剩余余额？历史快照仍可查看。",
+    currency: "账户币种",
     description: "按账本管理账户。",
     editAccount: "编辑账户",
     financialInstitution: "金融机构",

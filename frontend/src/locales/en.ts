@@ -1,6 +1,7 @@
 export default {
   accounts: {
     confirmArchive: "Archive this account and exclude any remaining balance from current valuation?",
+    currency: "Account currency",
     description: "Organize accounts by ledger.",
     editAccount: "Edit account",
     financialInstitution: "Institution",

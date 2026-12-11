@@ -38,7 +38,8 @@ def add_account(db: Session, user: User, ledger_id: int, data: AccountData) -> A
         raise HTTPException(409, "Archived ledger")
     if data.opened_on and data.opened_on > date.today():
         raise HTTPException(422, "Account opening date cannot be in the future")
-    row = Account(ledger_id=ledger_id, **data.model_dump())
+    fields = {**data.model_dump(), "currency": data.currency or ledger.base_currency}
+    row = Account(ledger_id=ledger_id, **fields)
     db.add(row)
     db.flush()
     return row

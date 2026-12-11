@@ -106,6 +106,7 @@ class LedgerPreferences(Input):
 
 class AccountData(Input):
     name: Name
+    currency: Currency | None = None
     type: ShortText = ""
     institution: ShortText = ""
     description: Description = ""

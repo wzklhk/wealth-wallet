@@ -11,7 +11,7 @@ import type { Snapshot } from '../types'
 import CurrencySelect from './CurrencySelect.vue'
 
 interface SnapshotAccount {
-  id: number; name: string; ledger_id: number; ledger_name: string; ledger_base_currency: string
+  id: number; name: string; currency: string; ledger_id: number; ledger_name: string
   can_write: boolean; opened_on: string | null; archived_at: string | null; ledger_archived_at: string | null
 }
 interface SnapshotDetails extends Snapshot { creator_name: string; created_at: string; updated_at: string }
@@ -51,7 +51,8 @@ const maxDate = computed(() => {
 const valid = computed(() => form.account_id && /^-?\d+(?:\.\d+)?$/.test(form.balance) && form.snapshot_date)
 let requestId = 0
 
-const accountLabel = (row: SnapshotAccount) => `${row.ledger_name} / ${row.name}`
+const accountLabel = (row: SnapshotAccount, includeLedger = true) =>
+  `${includeLedger ? row.ledger_name + ' / ' : ''}${row.name} · ${row.currency}`
 const amount = (row: Snapshot) => money(row.balance, row.currency, wallet.language, wallet.hidden)
 const timestamp = (value: string) => new Intl.DateTimeFormat(wallet.language, {
   dateStyle: 'medium', timeStyle: 'short',
@@ -105,7 +106,7 @@ function changeLedger(value: number | '') {
 function selectAccount(id: number) {
   form.account_id = id
   if (!editing.value) {
-    form.currency = selectedAccount.value?.ledger_base_currency ?? wallet.user!.base_currency
+    form.currency = selectedAccount.value?.currency ?? wallet.user!.base_currency
     form.snapshot_date = maxDate.value
   }
 }
@@ -179,7 +180,7 @@ async function remove(row: Snapshot) {
     </el-select>
     <el-select v-model="accountId" class="filter-control" filterable :empty-values="[null, undefined]" :aria-label="t('common.account')">
       <el-option value="" :label="t('snapshots.allAccounts')" />
-      <el-option v-for="row in filterAccounts" :key="row.id" :label="ledgerId ? row.name : accountLabel(row)" :value="row.id" />
+      <el-option v-for="row in filterAccounts" :key="row.id" :label="accountLabel(row, !ledgerId)" :value="row.id" />
     </el-select>
   </div>
   <p v-if="error" class="notice error" role="alert">{{ errorMessage(error) }}</p>

@@ -59,6 +59,7 @@ class Account(Timestamped, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id"), index=True)
     name: Mapped[str]
+    currency: Mapped[str]
     type: Mapped[str]
     institution: Mapped[str]
     description: Mapped[str]

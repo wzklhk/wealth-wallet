@@ -36,6 +36,7 @@ def seed(db: Session, password: str, language: str):
             ledgers[name] = add_ledger(db, user, LedgerData(name=name, color=color, base_currency="CNY"))
         account = add_account(db, user, ledgers[name].id, AccountData(
             name=name_zh if language == "zh-CN" else name_en,
+            currency=currency,
             type=type_zh if language == "zh-CN" else type_en,
             opened_on=periods[0][0], is_investable=type_en == "Funds",
         ))

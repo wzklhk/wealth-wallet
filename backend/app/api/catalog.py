@@ -167,7 +167,8 @@ def edit_account(account_id: int, item: AccountData, db: DB, user: Viewer):
     first = db.scalar(select(Snapshot).where(Snapshot.account_id == row.id).order_by(Snapshot.snapshot_date).limit(1))
     if item.opened_on and (item.opened_on > date.today() or (first and item.opened_on > first.snapshot_date)):
         raise HTTPException(422, "Opening date must precede existing snapshots and cannot be in the future")
-    for key, value in item.model_dump().items():
+    fields = {**item.model_dump(), "currency": item.currency or row.currency}
+    for key, value in fields.items():
         setattr(row, key, value)
     db.commit()
     return account_view(db, row, db.get(Membership, (user.id, row.ledger_id)).role)

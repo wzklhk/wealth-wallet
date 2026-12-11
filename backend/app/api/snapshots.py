@@ -24,7 +24,7 @@ def snapshot_accounts(db: DB, user: Viewer):
     writable = literal(True) if user.is_admin else Membership.role.in_(WRITERS)
     query = snapshot_scope(select(Account, Ledger, writable).select_from(Account).join(Ledger), user)
     return [{"id": account.id, "name": account.name, "ledger_id": ledger.id, "ledger_name": ledger.name,
-             "ledger_base_currency": ledger.base_currency, "can_write": can_write,
+             "currency": account.currency, "ledger_base_currency": ledger.base_currency, "can_write": can_write,
              "opened_on": account.opened_on, "archived_at": account.archived_at,
              "ledger_archived_at": ledger.archived_at}
             for account, ledger, can_write in db.execute(query.order_by(Ledger.name, Ledger.id, Account.name, Account.id))]

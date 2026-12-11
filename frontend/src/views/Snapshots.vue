@@ -33,7 +33,7 @@ const groups = computed(() => [...new Set(draft.value.map(row => row.ledger_id))
 const fmt = (value: string | null | undefined, code: string | undefined) => money(value,code,wallet.language,wallet.hidden)
 const field = (row: Draft): SnapshotFields => edits[key(row.id)] || {
   balance:row.current?.balance ?? '',
-  currency:row.current?.currency ?? row.previous?.currency ?? row.ledger_base_currency,
+  currency:row.current?.currency ?? row.currency,
   notes:row.current?.notes ?? '',
 }
 const changed = computed(() => draft.value.filter(row => {

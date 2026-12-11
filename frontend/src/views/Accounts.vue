@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { Archive, Landmark, Pencil, Plus } from 'lucide-vue-next'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
+import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, money } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
@@ -29,8 +30,9 @@ const groups = computed(() => [...new Set(rows.value.map(row => row.ledger_id))]
   ({id, name:wallet.ledgers.find(row => row.id === id)?.name || String(id), rows:rows.value.filter(row => row.ledger_id === id)})))
 const positions = computed(() => new Map(report.value?.accounts.map(row => [row.id,row])))
 const fmt = (value: string | null | undefined, code: string | undefined) => money(value, code, wallet.language, wallet.hidden)
-const fields = reactive<AccountFields>({name:'', type:'',institution:'',description:'',
+const fields = reactive<AccountFields>({name:'',currency:'',type:'',institution:'',description:'',
   icon:'',color:'',sort_order:0,is_investable:false,opened_on:null})
+const defaultCurrency = (ledgerId: number | '') => wallet.ledgers.find(row => row.id === ledgerId)?.base_currency || wallet.user!.base_currency
 let epoch = 0
 async function load() {
   const id = ++epoch
@@ -52,7 +54,7 @@ watch(offset,load)
 function edit(row?: Account) {
   editing.value = row
   target.value = row?.ledger_id || (available.value.some(ledger => ledger.id === filter.value) ? filter.value : available.value[0]?.id) || ''
-  Object.assign(fields,{name:row?.name || '',type:row?.type || '',
+  Object.assign(fields,{name:row?.name || '',currency:row?.currency ?? defaultCurrency(target.value),type:row?.type || '',
     institution:row?.institution || '',description:row?.description || '',icon:row?.icon || '',color:row?.color || '',
     sort_order:row?.sort_order || 0,is_investable:row?.is_investable || false,opened_on:row?.opened_on || null})
   formError.value = ''; open.value = true
@@ -88,11 +90,11 @@ async function archive(row: Account) {
   <div v-if="!groups.length" class="panel empty"><Landmark :size="34" /><p>{{ loading ? t('accounts.loadingAccounts') : t('accounts.noAccountsInThisView') }}</p><RouterLink v-if="!available.length" class="text-button" to="/ledgers">{{ t('common.goToLedgers') }}</RouterLink></div>
   <article v-for="group in groups" :key="group.id" class="panel">
     <div class="panel-heading"><div><h2>{{ group.name }}</h2><p>{{ t('common.accountCount', group.rows.length) }}</p></div></div>
-    <div class="table-wrap"><table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('common.type') }}</th><th>{{ t('common.originalCurrency') }}</th><th>{{ t('accounts.latestBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('accounts.lastSnapshot') }}</th><th>{{ t('common.actions') }}</th></tr></thead>
+    <div class="table-wrap"><table><thead><tr><th>{{ t('common.account') }}</th><th>{{ t('common.type') }}</th><th>{{ t('accounts.currency') }}</th><th>{{ t('accounts.latestBalance') }}</th><th>{{ t('common.converted') }}</th><th>{{ t('accounts.lastSnapshot') }}</th><th>{{ t('common.actions') }}</th></tr></thead>
     <tbody><tr v-for="row in group.rows" :key="row.id">
       <td><RouterLink :to="{path:'/analytics',query:{account:row.id}}">{{ row.name }}</RouterLink><small>{{ row.institution }}</small></td>
-      <td>{{ row.type || '—' }}</td><td>{{ row.latest?.currency || '—' }}</td>
-      <td>{{ fmt(row.latest?.balance ?? '0', row.latest?.currency) }}</td>
+      <td>{{ row.type || '—' }}</td><td>{{ row.currency }}</td>
+      <td>{{ fmt(row.latest?.balance ?? '0', row.latest?.currency) }}<small v-if="row.latest && row.latest.currency !== row.currency">{{ row.latest.currency }}</small></td>
       <td>{{ fmt(positions.get(row.id)?.converted, report?.currency || wallet.user!.base_currency) }}</td>
       <td>{{ formatDate(row.latest?.snapshot_date, wallet.language) }}
         <small v-if="row.is_archived">{{ t('common.archived') }}</small>
@@ -106,16 +108,17 @@ async function archive(row: Account) {
     <form class="data-form" @submit.prevent="save">
       <div class="form-grid">
         <label>{{ t('common.ledger') }}
-          <el-select v-model="target" fit-input-width :disabled="!!editing" :aria-label="t('common.ledger')" aria-required="true">
+          <el-select v-model="target" fit-input-width :disabled="!!editing" :aria-label="t('common.ledger')" aria-required="true" @change="fields.currency = defaultCurrency(target)">
             <el-option v-for="row in wallet.ledgers.filter(item => item.id === target || available.includes(item))" :key="row.id" :label="row.name" :value="row.id" />
           </el-select>
         </label>
         <label>{{ t('common.name') }}<input v-model.trim="fields.name" required maxlength="120" /></label>
       </div>
-      <div class="form-grid"><label>{{ t('common.accountType') }}<input v-model.trim="fields.type" maxlength="120" /></label><label>{{ t('accounts.financialInstitution') }}<input v-model.trim="fields.institution" maxlength="120" /></label></div>
+      <div class="form-grid"><label>{{ t('accounts.currency') }}<CurrencySelect v-model="fields.currency" :label="t('accounts.currency')" /></label><label>{{ t('common.accountType') }}<input v-model.trim="fields.type" maxlength="120" /></label></div>
+      <label>{{ t('accounts.financialInstitution') }}<input v-model.trim="fields.institution" maxlength="120" /></label>
       <div class="form-grid"><label>{{ t('accounts.openedOn') }}<input v-model="fields.opened_on" type="date" /></label><label>{{ t('common.sortOrder') }}<input v-model.number="fields.sort_order" type="number" min="-32768" max="32767" required /></label></div>
       <label class="check-label"><input v-model="fields.is_investable" type="checkbox" />{{ t('accounts.investableAsset') }}</label>
-      <label>{{ t('common.notes') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label><p v-if="formError" class="notice error" role="alert">{{ formError }}</p><button class="button primary form-submit" :disabled="busy || !target">{{ t('accounts.saveAccount') }}</button>
+      <label>{{ t('common.notes') }}<textarea v-model="fields.description" maxlength="2000"></textarea></label><p v-if="formError" class="notice error" role="alert">{{ formError }}</p><button class="button primary form-submit" :disabled="busy || !target || !fields.currency">{{ t('accounts.saveAccount') }}</button>
     </form>
   </el-dialog>
 </template>

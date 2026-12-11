@@ -25,7 +25,7 @@ def test_migration_preserves_snapshots_and_account_references(
     day = date(2025, 1, 31)
     try:
         with Session(engine) as db:
-            ledger = Ledger(name="Legacy", type="", description="", base_currency="CNY", icon="", color="")
+            ledger = Ledger(name="Legacy", type="", description="", base_currency="EUR", icon="", color="")
             user = User(username="owner", password_hash="legacy", display_name="Owner", base_currency="CNY", language="en")
             admin = User(username="admin", password_hash="original", display_name=old_admin_name,
                          base_currency="JPY", language="en")
@@ -38,6 +38,7 @@ def test_migration_preserves_snapshots_and_account_references(
             )
             account = db.connection().exec_driver_sql(sql, (ledger.id, "Savings", "ASSET")).lastrowid
             debt = db.connection().exec_driver_sql(sql, (ledger.id, "Credit card", "LIABILITY")).lastrowid
+            empty = db.connection().exec_driver_sql(sql, (ledger.id, "Empty", "ASSET")).lastrowid
             db.add_all([
                 Snapshot(account_id=account, snapshot_date=day, balance=1234, currency="JPY",
                          notes="", created_by=user.id),
@@ -53,8 +54,12 @@ def test_migration_preserves_snapshots_and_account_references(
 
         command.upgrade(config, "head")
         with engine.connect() as connection:
-            columns = {column["name"] for column in inspect(connection).get_columns("accounts")}
-            assert columns.isdisjoint({"currency", "balance_type"})
+            columns = {column["name"]: column for column in inspect(connection).get_columns("accounts")}
+            assert not columns["currency"]["nullable"]
+            assert "balance_type" not in columns
+            assert connection.exec_driver_sql("SELECT id, currency FROM accounts ORDER BY id").all() == [
+                (account, "JPY"), (debt, "JPY"), (empty, "EUR"),
+            ]
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
             assert connection.exec_driver_sql(

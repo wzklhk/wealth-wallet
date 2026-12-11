@@ -10,7 +10,7 @@ export interface Ledger extends LedgerFields {
   include_in_total: boolean; is_hidden: boolean; sort_order: number; updated_at: string
 }
 export interface AccountFields {
-  name: string; type: string
+  name: string; currency: string; type: string
   institution: string; description: string; icon: string; color: string; sort_order: number
   is_investable: boolean; opened_on: string | null
 }

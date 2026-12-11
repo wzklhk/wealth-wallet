@@ -32,7 +32,7 @@ def snapshot_table(data, *, language: str):
     accounts = data.get("Accounts", [])
     columns = account_columns(accounts)
     ledgers = {row["ledger_key"]: row["base_currency"] for row in data.get("Ledgers", []) if "base_currency" in row}
-    currencies = {row["account_key"]: ledgers.get(row["ledger_key"]) for row in accounts}
+    currencies = {row["account_key"]: row.get("currency") or ledgers.get(row["ledger_key"]) for row in accounts}
     dates = {}
     for row in data.get(SHEET, []):
         key = row["account_key"]

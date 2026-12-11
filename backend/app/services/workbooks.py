@@ -82,8 +82,8 @@ def worksheet_rows(name, rows, mapping):
         return
     names = [table_value(value) for value in raw_header]
     aliases = mapping.get(name, {})
-    # Older workbooks stored the snapshot currency and sign in the account definition.
-    keys = (*SHEETS[name], "currency", "balance_type") if name == "Accounts" else SHEETS[name]
+    # Older workbooks stored the sign in the account definition.
+    keys = (*SHEETS[name], "balance_type") if name == "Accounts" else SHEETS[name]
     if any(key not in keys for key in aliases):
         raise HTTPException(422, f"{name}: field mapping contains unknown canonical fields")
     if len({aliases.get(key, key) for key in keys}) != len(keys):
@@ -245,7 +245,6 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
                     key, mapping = str(data.pop("account_key", "")).strip(), accounts
                     ledger_key = str(data.get("ledger_key", ""))
                     account_ledger_id = lookup(ledgers, data, "ledger_key")
-                    legacy_currency = data.pop("currency", None)
                     legacy_type = data.pop("balance_type", None)
                     if legacy_type not in (None, "ASSET", "LIABILITY"):
                         raise HTTPException(422, "Invalid legacy balance type")
@@ -278,10 +277,10 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
                         data.setdefault("currency", target_ledger.base_currency)
                     else:
                         account_id = lookup(accounts, data, "account_key")
-                        legacy_currency, workbook_currency, legacy_type = account_definitions[account_id]
-                        if legacy_currency is not None:
-                            data.setdefault("currency", legacy_currency)
-                        if column is not None:
+                        account_currency, workbook_currency, legacy_type = account_definitions[account_id]
+                        if account_currency is not None:
+                            data.setdefault("currency", account_currency)
+                        elif column is not None:
                             data.setdefault("currency", workbook_currency)
                     item = SnapshotData(account_id=account_id, **data)
                     if not standalone_cell and legacy_type == "LIABILITY" and item.balance > 0:
@@ -320,7 +319,7 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
             if sheet == "Ledgers":
                 workbook_currencies[row.id] = item.base_currency
             if sheet == "Accounts":
-                account_definitions[row.id] = (legacy_currency, workbook_currencies[account_ledger_id], legacy_type)
+                account_definitions[row.id] = (item.currency, workbook_currencies[account_ledger_id], legacy_type)
             if new_account is not None:
                 target_accounts[column].append(new_account.id)
             if standalone_cell and account_id not in used_target_accounts:
