@@ -3,6 +3,7 @@ import type en from './en'
 export default {
   accounts: {
     confirmArchive: "归档账户并从当前估值中移除剩余余额？历史快照仍可查看。",
+    confirmDelete: "确定删除账户「{name}」吗？账户及其余额快照将永久删除，关联的财务流水会保留在账本中。",
     currency: "账户币种",
     description: "按账本管理账户。",
     editAccount: "编辑账户",
@@ -183,6 +184,7 @@ export default {
     baseCurrency: "统计币种",
     color: "颜色",
     confirmArchive: "归档账本并从当前估值中移除剩余余额？归档前的历史数据仍可查看。",
+    confirmDelete: "确定删除账本「{name}」吗？账本及其账户、余额快照、财务流水和成员关联将永久删除。",
     confirmRemoveMember: "移除此成员的账本访问权限？",
     description: "管理独立账本和共享账本。",
     details: "查看",

@@ -1,6 +1,7 @@
 export default {
   accounts: {
     confirmArchive: "Archive this account and exclude any remaining balance from current valuation?",
+    confirmDelete: "Delete the account “{name}”? This permanently removes the account and its balance snapshots. Linked financial records will stay in the ledger.",
     currency: "Account currency",
     description: "Organize accounts by ledger.",
     editAccount: "Edit account",
@@ -181,6 +182,7 @@ export default {
     baseCurrency: "Base currency",
     color: "Color",
     confirmArchive: "Archive this ledger and exclude its remaining balances from current valuation?",
+    confirmDelete: "Delete the ledger “{name}”? This permanently removes the ledger, its accounts, balance snapshots, financial records, and memberships.",
     confirmRemoveMember: "Remove this member’s ledger access?",
     description: "Manage independent and shared ledgers.",
     details: "Details",

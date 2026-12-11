@@ -31,6 +31,7 @@ class User(Timestamped, Base):
 
 class Ledger(Timestamped, Base):
     __tablename__ = "ledgers"
+    __table_args__ = {"sqlite_autoincrement": True}
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     type: Mapped[str]
@@ -56,6 +57,7 @@ class Membership(Base):
 
 class Account(Timestamped, Base):
     __tablename__ = "accounts"
+    __table_args__ = {"sqlite_autoincrement": True}
     id: Mapped[int] = mapped_column(primary_key=True)
     ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id"), index=True)
     name: Mapped[str]

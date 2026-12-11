@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, watch } from 'vue'
-import { Archive, Landmark, Pencil, Plus } from 'lucide-vue-next'
+import { Archive, Landmark, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { confirm } from '../confirm'
 import { api, errorMessage } from '../api'
 import CurrencySelect from '../components/CurrencySelect.vue'
@@ -75,6 +75,18 @@ async function archive(row: Account) {
   try { await api.post('/accounts/' + row.id + '/archive',{confirm_nonzero:true}); await load() }
   catch (err) { error.value = errorMessage(err) }
 }
+async function remove(row: Account) {
+  try { await confirm(t('accounts.confirmDelete', { name: row.name }), t('common.delete')) }
+  catch { return }
+  busy.value = true; error.value = ''
+  try {
+    await api.delete('/accounts/' + row.id)
+    if (offset.value && rows.value.length === 1 && rows.value[0].id === row.id) offset.value -= limit
+    else await load()
+    await wallet.refreshLedgers()
+  } catch (err) { error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -100,7 +112,13 @@ async function archive(row: Account) {
         <small v-if="row.is_archived">{{ t('common.archived') }}</small>
         <small v-else-if="positions.has(row.id) || !row.latest">{{ enumLabel(positions.get(row.id)?.status || 'MISSING') }}</small>
       </td>
-      <td><div v-if="row.role !== 'VIEWER' && !row.is_archived" class="inline-actions"><button class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button><button class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button></div></td>
+      <td><div v-if="row.role !== 'VIEWER'" class="inline-actions">
+        <template v-if="!row.is_archived">
+          <button class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button>
+          <button class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button>
+        </template>
+        <button class="icon-button danger" :title="t('common.delete')" :aria-label="t('common.delete')" :disabled="busy || loading" @click="remove(row)"><Trash2 :size="16" /></button>
+      </div></td>
     </tr></tbody></table></div>
   </article>
   <div v-if="offset || rows.length === limit" class="pagination"><button class="button secondary compact" :disabled="!offset" @click="offset -= limit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="rows.length < limit" @click="offset += limit">{{ t('common.next') }}</button></div>

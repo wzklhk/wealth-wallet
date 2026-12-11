@@ -1,9 +1,9 @@
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
-from ..models import Account, Ledger, Membership, Snapshot, User
+from ..models import Account, FinancialRecord, Ledger, Membership, Snapshot, User
 from ..schemas import AccountData, Archive, LedgerData, LedgerPreferences, MemberData, NewAccount
 from ..security import DB, OWNERS, WRITERS, Viewer, account_access, ledger_access, other_active_owners
 from ..services.entries import add_account, add_ledger, latest_snapshot, money_values, values
@@ -81,6 +81,18 @@ def archive_ledger(ledger_id: int, item: Archive, db: DB, user: Viewer):
         row.archived_at = date.today()
         db.commit()
     return ledger_card(db, row, member)
+
+
+@router.delete("/ledgers/{ledger_id}", status_code=204)
+def delete_ledger(ledger_id: int, db: DB, user: Viewer):
+    row, _ = ledger_access(db, user, ledger_id, roles=OWNERS)
+    accounts = select(Account.id).where(Account.ledger_id == row.id)
+    db.execute(delete(Snapshot).where(Snapshot.account_id.in_(accounts)))
+    db.execute(delete(FinancialRecord).where(FinancialRecord.ledger_id == row.id))
+    db.execute(delete(Account).where(Account.ledger_id == row.id))
+    db.execute(delete(Membership).where(Membership.ledger_id == row.id))
+    db.delete(row)
+    db.commit()
 
 
 @router.get("/ledgers/{ledger_id}/members")
@@ -183,3 +195,12 @@ def archive_account(account_id: int, item: Archive, db: DB, user: Viewer):
         row.archived_at = date.today()
         db.commit()
     return account_view(db, row, db.get(Membership, (user.id, row.ledger_id)).role)
+
+
+@router.delete("/accounts/{account_id}", status_code=204)
+def delete_account(account_id: int, db: DB, user: Viewer):
+    row = account_access(db, user, account_id, roles=WRITERS)
+    db.execute(update(FinancialRecord).where(FinancialRecord.account_id == row.id).values(account_id=None))
+    db.execute(delete(Snapshot).where(Snapshot.account_id == row.id))
+    db.delete(row)
+    db.commit()

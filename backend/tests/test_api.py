@@ -500,6 +500,102 @@ def test_snapshot_batch_rollback_history_preview_and_archive(admin):
     assert call(admin, "POST", f"/ledgers/{empty_book}/archive", json={}).json()["is_archived"]
 
 
+def test_delete_archived_account_checks_permissions_and_keeps_financial_records(app, admin):
+    user(admin)
+    book = ledger(admin)
+    reserve, cash = account(admin, book, "Reserve"), account(admin, book)
+    path = f"/accounts/{cash}"
+    day = date.today() - timedelta(days=3)
+    saved = call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(cash, 50, day), snapshot(reserve, 25, day),
+    ]}).json()
+    record = {"ledger_id": book, "record_date": str(day), "granularity": "TRANSACTION",
+              "currency": "CNY", "amount": "10", "record_type": "EXPENSE"}
+    linked = call(admin, "POST", "/financial-records", status=201, json={**record, "account_id": cash}).json()
+    kept = call(admin, "POST", "/financial-records", status=201, json={**record, "account_id": reserve}).json()
+    call(admin, "POST", path + "/archive", json={"confirm_nonzero": True})
+
+    with TestClient(app, headers=HEADERS) as client:
+        call(client, "DELETE", path, status=401)
+        sign_in(client, "member")
+        call(client, "DELETE", path, status=404)
+        member(admin, book, "VIEWER")
+        call(client, "DELETE", path, status=403)
+        assert call(admin, "GET", path).json()["is_archived"]
+        member(admin, book, "EDITOR")
+        call(client, "DELETE", path, status=204)
+
+    call(admin, "GET", path, status=404)
+    call(admin, "GET", f"/snapshots/{saved[0]['id']}", status=404)
+    assert call(admin, "GET", "/snapshots", params={"ledger_id": book}).json() == saved[1:]
+    report = call(admin, "GET", "/analytics/balance-sheet", params={"ledger_id": book, "day": day}).json()
+    assert report["net_worth"] == "25.00"
+    records = call(admin, "GET", "/financial-records", params={"ledger_id": book}).json()
+    assert {row["id"]: (row["account_id"], row["amount"]) for row in records} == {
+        linked["id"]: (None, "10.00"), kept["id"]: (reserve, "10.00"),
+    }
+    assert account(admin, book, "Replacement") > cash
+    call(admin, "DELETE", path, status=404)
+
+
+def test_delete_archived_ledger_removes_only_its_data(app, admin):
+    user(admin, "owner")
+    day = date.today() - timedelta(days=3)
+    with TestClient(app, headers=HEADERS) as owner:
+        sign_in(owner, "owner")
+        other, book = ledger(owner, "Other"), ledger(owner)
+        path = f"/ledgers/{book}"
+        reserve, cash = account(owner, other), account(owner, book)
+        saved = call(owner, "POST", "/snapshots/batch", json={"items": [
+            snapshot(cash, 50, day), snapshot(reserve, 25, day),
+        ]}).json()
+        record = {"record_date": str(day), "currency": "CNY", "amount": "10", "record_type": "EXPENSE"}
+        for ledger_id, account_id in [(book, cash), (other, reserve)]:
+            call(owner, "POST", "/financial-records", status=201,
+                 json={**record, "ledger_id": ledger_id, "account_id": account_id, "granularity": "TRANSACTION"})
+        voided = call(owner, "POST", "/financial-records", status=201, json={**record, "ledger_id": book}).json()
+        call(owner, "DELETE", f"/financial-records/{voided['id']}", status=204)
+        call(owner, "POST", path + "/archive", json={"confirm_nonzero": True})
+
+        call(admin, "DELETE", path, status=404)
+        member(owner, book, "EDITOR", username="admin")
+        call(admin, "DELETE", path, status=403)
+        assert call(owner, "GET", path).json()["account_count"] == 1
+        call(owner, "DELETE", path, status=204)
+
+        call(owner, "GET", path, status=404)
+        call(owner, "GET", f"/accounts/{cash}", status=404)
+        call(admin, "GET", f"/snapshots/{saved[0]['id']}", status=404)
+        assert call(owner, "GET", "/snapshots").json() == saved[1:]
+        assert [row["ledger_id"] for row in call(owner, "GET", "/financial-records").json()] == [other]
+        assert call(admin, "GET", "/ledgers", params={"include_archived": True}).json() == []
+        assert ledger(owner, "Replacement") > book
+        call(owner, "DELETE", path, status=404)
+
+
+def test_ledger_delete_rolls_back_if_parent_delete_fails(app):
+    with TestClient(app, headers=HEADERS) as client:
+        sign_in(client, "admin")
+        book = ledger(client)
+        path = f"/ledgers/{book}"
+        cash = account(client, book)
+        saved = call(client, "POST", "/snapshots", status=201, json=snapshot(cash, 50)).json()
+        record = call(client, "POST", "/financial-records", status=201, json={
+            "ledger_id": book, "account_id": cash, "record_date": str(date.today()), "granularity": "TRANSACTION",
+            "currency": "CNY", "amount": "10", "record_type": "EXPENSE",
+        }).json()
+        with app.state.engine.begin() as connection:
+            connection.exec_driver_sql("""
+                CREATE TRIGGER reject_ledger_delete BEFORE DELETE ON ledgers
+                BEGIN SELECT RAISE(ABORT, 'test ledger delete failure'); END
+            """)
+
+        call(client, "DELETE", path, status=409)
+        assert call(client, "GET", path).json()["member_count"] == 1
+        assert call(client, "GET", f"/accounts/{cash}").json()["latest"] == saved
+        assert call(client, "GET", "/financial-records").json() == [record]
+
+
 def test_snapshot_sign_changes_update_reports_and_allocations(admin):
     day = date.today()
     prev = day - timedelta(days=1)

@@ -7,7 +7,7 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.db import build_engine
-from app.models import FinancialRecord, Ledger, Snapshot, User
+from app.models import FinancialRecord, Ledger, Membership, Snapshot, User
 from conftest import BACKEND
 
 
@@ -31,6 +31,7 @@ def test_migration_preserves_snapshots_and_account_references(
                          base_currency="JPY", language="en")
             db.add_all([ledger, user, admin])
             db.flush()
+            db.add(Membership(ledger_id=ledger.id, user_id=user.id, role="OWNER"))
             sql = (
                 "INSERT INTO accounts (ledger_id, name, type, balance_type, currency, institution, description, icon, "
                 "color, sort_order, is_investable, is_archived, created_at, updated_at) "
@@ -62,6 +63,10 @@ def test_migration_preserves_snapshots_and_account_references(
             ]
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+            assert connection.exec_driver_sql(
+                "SELECT users.username, ledgers.name, user_ledgers.role FROM user_ledgers "
+                "JOIN users ON users.id = user_ledgers.user_id JOIN ledgers ON ledgers.id = user_ledgers.ledger_id"
+            ).one() == ("owner", "Legacy", "OWNER")
             assert connection.exec_driver_sql(
                 "SELECT username, display_name, is_admin, password_hash FROM users ORDER BY username"
             ).all() == [("admin", new_admin_name, 1, "original"), ("owner", "Owner", 0, "legacy")]

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, watch } from 'vue'
-import { Archive, ArrowUpRight, Layers3, Pencil, Plus, Settings2, Users } from 'lucide-vue-next'
+import { Archive, ArrowUpRight, Layers3, Pencil, Plus, Settings2, Trash2, Users } from 'lucide-vue-next'
 import { ElAutocomplete } from 'element-plus'
 import 'element-plus/es/components/autocomplete/style/css'
 import { confirm } from '../confirm'
@@ -84,6 +84,14 @@ async function archive(row: Ledger) {
   catch { return }
   await run(async () => { await api.post('/ledgers/' + row.id + '/archive', {confirm_nonzero:true}); await wallet.refreshLedgers() })
 }
+async function remove(row: Ledger) {
+  try { await confirm(t('ledgers.confirmDelete', { name: row.name }), t('common.delete')) }
+  catch { return }
+  await run(async () => {
+    await api.delete('/ledgers/' + row.id)
+    await wallet.refreshLedgers()
+  })
+}
 </script>
 
 <template>
@@ -102,7 +110,11 @@ async function archive(row: Ledger) {
         <RouterLink class="button subtle compact" :to="{path:'/analytics',query:{ledger:row.id}}">{{ t('ledgers.details') }}<ArrowUpRight :size="15" /></RouterLink>
         <button class="icon-button" :title="t('ledgers.preferences')" @click="show('prefs',row)"><Settings2 :size="17" /></button>
         <button class="icon-button" :title="t('ledgers.members')" @click="show('members',row)"><Users :size="17" /></button>
-        <template v-if="row.role === 'OWNER'"><button class="icon-button" :title="t('common.edit')" @click="show('form',row)"><Pencil :size="16" /></button><button v-if="!row.is_archived" class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button></template>
+        <template v-if="row.role === 'OWNER'">
+          <button class="icon-button" :title="t('common.edit')" @click="show('form',row)"><Pencil :size="16" /></button>
+          <button v-if="!row.is_archived" class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button>
+          <button class="icon-button danger" :title="t('common.delete')" :aria-label="t('common.delete')" :disabled="busy" @click="remove(row)"><Trash2 :size="16" /></button>
+        </template>
       </div>
     </article>
   </div>
