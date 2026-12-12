@@ -4,31 +4,24 @@ import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { allocationDimensions } from '../analytics-charts'
-import { analyticsRangeError, defaultAnalyticsRange } from '../analytics-query'
+import { analyticsQueryFromRoute, analyticsQueryParams, snapshotAnalyticsQuery } from '../analytics-query'
 import { api, errorMessage } from '../api'
 import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
 import { chartPalette as createChartPalette } from '../chart-palette'
-import AnalyticsRangeFields from '../components/AnalyticsRangeFields.vue'
-import CurrencySelect from '../components/CurrencySelect.vue'
+import AnalyticsQueryPanel from '../components/AnalyticsQueryPanel.vue'
 import LedgerIcon from '../components/LedgerIcon.vue'
 import { formatDate, formatHistoryDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
-import type { Account, HistoricalBalance, Report } from '../types'
+import type { HistoricalBalance, Report } from '../types'
 const Chart = defineAsyncComponent(() => import('../components/Chart.vue'))
 const { t } = useI18n()
 const wallet = useWallet()
 const route = useRoute()
 const defaultCurrency = computed(() => wallet.user?.base_currency || 'CNY')
-const rangeDraft = ref(defaultAnalyticsRange())
-const selectedRange = shallowRef(rangeDraft.value)
-const rangeError = computed(() => analyticsRangeError(rangeDraft.value))
-const ledgerIds = ref<number[]>(route.query.ledger ? [Number(route.query.ledger)] : [])
-const accountId = ref<number | undefined>(route.query.account ? Number(route.query.account) : undefined)
-const ledgerType = ref('')
-const accountType = ref('')
-const currency = ref('')
-const accountTypes = ref<string[]>([])
+const draft = ref(analyticsQueryFromRoute(route.query))
+const applied = shallowRef(snapshotAnalyticsQuery(draft.value))
+const expanded = ref(false)
 const report = ref<Report>()
 const error = ref('')
 const busy = ref(false)
@@ -38,8 +31,9 @@ const openLedgerIds = ref<number[]>([])
 const seenLedgers = new Set<number>()
 let request = 0
 
-function applyRange() {
-  if (!rangeError.value) selectedRange.value = { ...rangeDraft.value }
+function applyQuery() {
+  applied.value = snapshotAnalyticsQuery(draft.value)
+  expanded.value = false
 }
 
 async function load() {
@@ -47,27 +41,23 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    const data = await api.get<Report>('/dashboard', { params: {
-      day: selectedRange.value.day, start: selectedRange.value.start, granularity: selectedRange.value.granularity,
-      currency: currency.value || undefined,
-      ledger_id: ledgerIds.value.length ? ledgerIds.value : undefined, account_id: accountId.value,
-      ledger_type: ledgerType.value || undefined, account_type: accountType.value || undefined,
-    } })
+    const data = await api.get<Report>('/dashboard', { params: analyticsQueryParams(applied.value) })
     if (id === request) report.value = data.data
   } catch (err) {
     if (id === request) { error.value = errorMessage(err); report.value = undefined }
   } finally { if (id === request) busy.value = false }
 }
-watch([selectedRange, ledgerIds, accountId, currency, ledgerType, accountType, defaultCurrency], load, { immediate: true })
+watch([() => route.query.ledger, () => route.query.account], () => {
+  draft.value = analyticsQueryFromRoute(route.query)
+  applyQuery()
+})
+watch([applied, defaultCurrency], load, { immediate: true })
 watch(report, value => {
   for (const ledger of value?.ledgers || []) {
     if (!seenLedgers.has(ledger.id) && !ledger.is_hidden) openLedgerIds.value.push(ledger.id)
     seenLedgers.add(ledger.id)
   }
 })
-api.get<Account[]>('/accounts', { params: { include_archived: true } })
-  .then(result => { accountTypes.value = [...new Set(result.data.map(item => item.type).filter(Boolean))].sort() })
-  .catch(() => {})
 const fmt = (value: string | null | undefined, code: string | null = report.value?.currency || defaultCurrency.value) =>
   money(value, code, wallet.language, wallet.hidden)
 const pct = (value: string | null | undefined) => percentage(value, wallet.language, wallet.hidden)
@@ -157,29 +147,8 @@ const pieOption = computed(() => {
         <p>{{ t('dashboard.overviewDescription') }}</p></div>
       <RouterLink class="button primary" :to="{ path: '/snapshots', query: { mode: 'batch' } }"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
     </div>
-    <form class="panel data-form overview-range" @submit.prevent="applyRange">
-      <AnalyticsRangeFields v-model="rangeDraft" />
-      <div class="overview-range-actions">
-        <button type="button" class="button secondary compact" @click="rangeDraft = defaultAnalyticsRange()">{{ t('analytics.resetQuery') }}</button>
-        <button type="submit" class="button primary compact" :disabled="!!rangeError">{{ t('analytics.applyQuery') }}</button>
-      </div>
-    </form>
-    <div class="filter-bar">
-      <el-select v-model="ledgerIds" multiple collapse-tags fit-input-width :placeholder="t('dashboard.includedLedgers')" class="filter-control" :aria-label="t('common.ledgers')">
-        <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :label="ledger.name" :title="ledger.name" :value="ledger.id" />
-      </el-select>
-      <el-select v-model="ledgerType" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.ledgerType')">
-        <el-option value="" :label="t('dashboard.allLedgerTypes')" />
-        <el-option v-for="type in [...new Set(wallet.ledgers.map(row => row.type).filter(Boolean))]" :key="type" :label="type" :title="type" :value="type" />
-      </el-select>
-      <el-select v-model="accountType" class="filter-control" fit-input-width :empty-values="[null, undefined]" :aria-label="t('common.accountType')">
-        <el-option value="" :label="t('dashboard.allAccountTypes')" />
-        <el-option v-for="type in accountTypes" :key="type" :label="type" :title="type" :value="type" />
-      </el-select>
-      <CurrencySelect v-model="currency" class="filter-control" :label="t('common.currency')"
-        :placeholder="t('common.currency') + ' · ' + (report?.currency || defaultCurrency)" clearable />
-      <button v-if="accountId" class="button subtle compact" @click="accountId = undefined">{{ t('dashboard.clearAccountFilter') }}</button>
-    </div>
+    <AnalyticsQueryPanel v-model="draft" v-model:expanded="expanded" :applied="applied"
+      :report-currency="report?.currency" @apply="applyQuery" />
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <div v-if="!report && busy" class="panel empty"><span class="spinner"></span>{{ t('dashboard.loadingBalances') }}</div>
     <template v-if="report">
@@ -251,8 +220,3 @@ const pieOption = computed(() => {
     </template>
   </section>
 </template>
-
-<style scoped>
-.overview-range { padding: 12px 16px; }
-.overview-range-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-</style>

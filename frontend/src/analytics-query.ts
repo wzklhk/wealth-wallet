@@ -33,6 +33,27 @@ export function defaultAnalyticsRange(): AnalyticsRange {
   return { ...recentDates(localDate(), { count: 6, unit: 'months' }), period: 6, granularity: 'month' }
 }
 
+export function defaultAnalyticsQuery(): AnalyticsQuery {
+  return { ...defaultAnalyticsRange(), ledgerIds: [], ledgerType: '', accountId: undefined, accountType: '', currency: '' }
+}
+
+function routeId(value: unknown) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
+export function analyticsQueryFromRoute(query: Readonly<Record<string, unknown>>): AnalyticsQuery {
+  const ledger = routeId(query.ledger)
+  return { ...defaultAnalyticsQuery(), ledgerIds: ledger ? [ledger] : [], accountId: routeId(query.account) }
+}
+
+export function snapshotAnalyticsQuery(query: AnalyticsQuery): AnalyticsQuery {
+  const { accountId, ledgerIds, period, recent } = query
+  return { ...query, ledgerIds: [...ledgerIds], recent: period === 'recent' && recent ? { ...recent } : undefined,
+    accountId: accountId || undefined }
+}
+
 export function analyticsRangeError(range: AnalyticsRange) {
   const max = recentRangeLimits[range.recent?.unit ?? 'days']
   if (range.period === 'recent' && !isRecentRange(range.recent)) {
