@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, EyeOff, LineChart, Pencil, Trash2 } from 'lucide-vu
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, TreemapSeriesOption } from 'echarts/charts'
 import type { GridComponentOption, LegendComponentOption, TooltipComponentOption } from 'echarts/components'
 import type { ComposeOption } from 'echarts/core'
+import { trendPointStyle } from '../balance-trend'
 import { allocationDimensions, allocationHistory, indicatorLabels, isSnapshotChart, type ChartSettings } from '../analytics-charts'
 import { chartPalette } from '../chart-palette'
 import { formatDate, formatHistoryDate, money, percentage } from '../format'
@@ -121,7 +122,7 @@ const option = computed<ChartOption>(() => {
     }
     if (type === 'bar') return { ...common, type: 'bar', barMaxWidth: 36 }
     return {
-      ...common, type: 'line', connectNulls: false, symbolSize: 5,
+      ...common, ...trendPointStyle, type: 'line', connectNulls: false,
       showSymbol: type !== 'share' || values.filter(value => value !== null).length === 1,
       areaStyle: type === 'area' || share.value ? { opacity: share.value ? 0.85 : 0.24 } : undefined,
       stack: share.value ? 'assets' : undefined,

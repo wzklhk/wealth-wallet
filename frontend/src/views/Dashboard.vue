@@ -6,7 +6,7 @@ import { ArrowUpRight, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, 
 import { allocationDimensions } from '../analytics-charts'
 import { analyticsQueryFromRoute, analyticsQueryParams, snapshotAnalyticsQuery } from '../analytics-query'
 import { api, errorMessage } from '../api'
-import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
+import { balanceTrendAmount, trendPointStyle, type BalanceKey } from '../balance-trend'
 import { chartPalette as createChartPalette } from '../chart-palette'
 import AnalyticsQueryPanel from '../components/AnalyticsQueryPanel.vue'
 import LedgerIcon from '../components/LedgerIcon.vue'
@@ -79,12 +79,8 @@ const chartTooltip = computed(() => ({
 }))
 function balanceSeries(name: string, key: BalanceKey, points: (HistoricalBalance | undefined)[]) {
   return {
-    name, type: 'line', showSymbol: true, lineStyle: { width: 2.4 },
-    data: points.map(point => ({
-      value: Number(balanceTrendAmount(point, key)),
-      symbol: point?.[key] === null ? 'emptyCircle' : point?.estimated ? 'diamond' : 'circle',
-      symbolSize: point?.[key] === null || point?.estimated ? 9 : 6,
-    })),
+    ...trendPointStyle, name, type: 'line', showSymbol: true, lineStyle: { width: 2.4 },
+    data: points.map(point => Number(balanceTrendAmount(point, key))),
     tooltip: {
       valueFormatter: (_amount: unknown, index: number) => {
         const point = points[index]

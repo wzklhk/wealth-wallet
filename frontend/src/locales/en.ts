@@ -195,7 +195,7 @@ export default {
     from: "From",
     includedLedgers: "Included ledgers",
     income: "Income",
-    incompleteTrend: "Hollow points show totals based on balances that could be converted.",
+    incompleteTrend: "Some points total only balances that could be converted. Hover to see valuation coverage.",
     estimatedConversion: "Includes estimated conversions",
     estimatedTrend: "When historical quotes are unavailable, estimates use quotes available on the selected valuation date.",
     incompleteValues: "Some values are incomplete",
