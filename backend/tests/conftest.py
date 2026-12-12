@@ -18,6 +18,11 @@ PASSWORD = "example-test-password"
 SQLITE_PASSWORD = "test SQLite password '带引号'"
 
 
+@pytest.fixture(autouse=True)
+def isolate_migration_url(monkeypatch):
+    monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+
+
 @pytest.fixture()
 def env_file(tmp_path, monkeypatch):
     path = tmp_path / ".env"

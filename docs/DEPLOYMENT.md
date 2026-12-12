@@ -20,7 +20,13 @@
 
 `mysql://` 和 `postgresql://` 分别默认使用 PyMySQL 和 Psycopg。连接串中的用户名和密码如包含 `@`、`/` 或 `%` 等保留字符，需进行 URL 百分号编码。
 
-使用 MySQL 或 PostgreSQL 时，先创建目标数据库并授予连接用户读写数据、创建及修改应用表的权限。MySQL 使用 InnoDB，PostgreSQL 数据库使用 UTF-8 编码。启动脚本和容器会执行 Alembic 迁移。手动部署时，在仓库根目录执行 `python -m alembic -c backend/alembic.ini upgrade head`。
+使用 MySQL 或 PostgreSQL 时，先创建目标数据库并授予应用账号读写权限。MySQL 使用 InnoDB，PostgreSQL 数据库使用 UTF-8 编码。启动脚本和容器默认使用 `DATABASE_URL` 执行 Alembic。若应用账号只有数据读写权限，可为 Alembic 临时设置 `MIGRATION_DATABASE_URL`，使用同一数据库上有建表、修改表及读写权限的账号。FastAPI 仍使用 `DATABASE_URL`。
+
+如果 MySQL 报 `CREATE command denied ... for table 'alembic_version'`，请让数据库管理员提供迁移账号。该账号需要在目标库拥有 `SELECT`、`INSERT`、`UPDATE`、`DELETE`、`CREATE`、`ALTER`、`DROP`、`INDEX` 和 `REFERENCES` 权限。应用账号还需能对 `alembic_version` 执行 `SELECT ... FOR UPDATE`。 [MySQL 授权](https://dev.mysql.com/doc/refman/8.0/en/grant.html) [MySQL 锁定读](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
+
+如果同一个账号负责迁移和运行，请用一致的库名写法授予权限。MySQL 默认将库级 `GRANT` 中的 `_` 视为通配符，给 `wealth\_wallet` 和 `wealth_wallet` 分别授权，可能导致迁移权限被先匹配的授权遮蔽。可通过 `SELECT CURRENT_USER()` 和 `SHOW GRANTS` 检查当前匹配的账号及授权。 [MySQL 库名匹配规则](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+
+在仓库根目录，用项目虚拟环境设置临时连接串并运行 `python -m alembic -c backend/alembic.ini upgrade head`。迁移成功后清除 `MIGRATION_DATABASE_URL`，再正常启动。Compose 部署可用 `docker compose run --rm -e MIGRATION_DATABASE_URL wallet alembic -c backend/alembic.ini upgrade head`，随后用常规配置启动服务。
 
 修改连接串后，应用使用目标库里的数据。若需在新库中继续使用原有账本，可先从原库导出 Excel，再导入新库，并重新设置用户及其账本授权。
 

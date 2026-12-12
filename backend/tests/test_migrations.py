@@ -1,14 +1,54 @@
 from datetime import date, timedelta
+from unittest.mock import Mock
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
+from alembic.util import CommandError
+from pymysql.err import OperationalError as MySQLOperationalError
 from sqlalchemy import MetaData, Table, inspect
+from sqlalchemy.dialects.mysql import dialect as MySQLDialect
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app import config
 from app.db import build_engine, database_target
 from app.models import FinancialRecord, Ledger, Membership, Snapshot, User, now
 from conftest import BACKEND
+
+
+def test_alembic_uses_migration_url_without_changing_app_url(tmp_path, monkeypatch, sqlite_encryption):
+    app_database = tmp_path / "app.sqlite3"
+    app_url = f"sqlite:///{app_database.as_posix()}"
+    migration_url = f"sqlite:///{(tmp_path / 'migration.sqlite3').as_posix()}"
+    monkeypatch.setattr(config, "DATABASE_URL", app_url)
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", migration_url)
+    alembic_config = Config(str(BACKEND / "alembic.ini"))
+
+    command.upgrade(alembic_config, "head")
+
+    assert config.DATABASE_URL == app_url
+    assert not app_database.exists()
+    engine = build_engine(migration_url)
+    try:
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == (
+                ScriptDirectory.from_config(alembic_config).get_current_head()
+            )
+    finally:
+        engine.dispose()
+
+
+def test_mysql_migration_permission_error_explains_migration_url(monkeypatch):
+    engine = Mock(dialect=MySQLDialect())
+    error = MySQLOperationalError(1142, "CREATE command denied for table 'alembic_version'")
+    engine.begin.side_effect = OperationalError("CREATE TABLE alembic_version", None, error)
+    monkeypatch.setattr(config, "DATABASE_URL", "mysql://wallet@localhost/wallet")
+    monkeypatch.setattr("app.db.build_engine", lambda url: engine)
+    with pytest.raises(CommandError, match="CREATE command denied.*MIGRATION_DATABASE_URL"):
+        command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
+    engine.dispose.assert_called_once()
 
 
 @pytest.mark.parametrize("sqlite_encryption", [True, False], indirect=True)
