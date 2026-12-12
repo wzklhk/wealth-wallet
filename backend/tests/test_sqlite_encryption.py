@@ -14,6 +14,8 @@ from app.db import SQLITE_ERRORS, connect_sqlite
 from app.maintenance import convert, restore
 from conftest import BACKEND, SQLITE_PASSWORD
 
+pytestmark = pytest.mark.sqlite_only
+
 
 def test_first_migration_saves_password_and_existing_file_requires_it(tmp_path, env_file, sqlite_encryption, monkeypatch):
     database = tmp_path / "wallet.sqlite3"

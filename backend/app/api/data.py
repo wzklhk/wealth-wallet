@@ -66,6 +66,8 @@ def export_data(format: str, db: DB, user: Viewer, ledger_id: Annotated[list[int
 @router.post("/backups")
 def create_backup(db: DB, admin: Admin):
     from ..config import BACKUP_DIR
+    if db.bind.dialect.name != "sqlite":
+        raise HTTPException(409, "Use the database server's backup tools")
     db.rollback()
     try:
         path = backup(sqlite_path(db.bind.url), BACKUP_DIR)

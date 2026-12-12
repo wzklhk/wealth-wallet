@@ -4,7 +4,9 @@
 
 ## 启动
 
-安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，运行时可离线。
+安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，使用本机 SQLite 时可以离线运行。
+
+应用支持 SQLite、MySQL 和 PostgreSQL。在 `.env` 的 `DATABASE_URL` 中选择数据库，首次配置可使用 `.env.example`。启动脚本会连接目标库并运行 Alembic 迁移。 [数据库连接配置](docs/DEPLOYMENT.md#数据库连接)
 
 SQLite 默认使用 SQLCipher 加密。首次创建加密库时，程序会将缺失的 `SQLITE_PASSWORD` 自动生成并写入 `.env`。如需使用明文 SQLite，在 `.env` 中设置 `SQLITE_ENCRYPTION=false`。已有加密库需要原口令。配置和格式转换步骤见 [部署与运维](docs/DEPLOYMENT.md#sqlite-加密与格式转换)。
 

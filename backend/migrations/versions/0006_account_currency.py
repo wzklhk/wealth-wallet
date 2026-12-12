@@ -10,7 +10,8 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("accounts", sa.Column("currency", sa.String(), nullable=True))
+    currency_type = sa.String().with_variant(sa.String(3), "mysql")
+    op.add_column("accounts", sa.Column("currency", currency_type, nullable=True))
     op.execute("""
         UPDATE accounts SET currency = COALESCE(
             (SELECT currency FROM account_snapshots WHERE account_id = accounts.id
@@ -19,7 +20,7 @@ def upgrade():
         )
     """)
     with op.batch_alter_table("accounts") as batch_op:
-        batch_op.alter_column("currency", existing_type=sa.String(), nullable=False)
+        batch_op.alter_column("currency", existing_type=currency_type, nullable=False)
 
 
 def downgrade():

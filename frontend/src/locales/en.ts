@@ -385,6 +385,7 @@ export default {
     sourceOrCorrectionReason: "Source or correction reason",
     swapRateCurrencies: "Swap currencies and enter a new quote",
     sqliteBackupAndRestore: "SQLite backup and restore",
+    serverBackupInstructions: "Use your database server’s backup and restore tools.",
     status: "Status",
     superseded: "Superseded",
     updatePassword: "Update password",

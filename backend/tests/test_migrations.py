@@ -3,25 +3,24 @@ from datetime import date, timedelta
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import MetaData, Table, inspect
 from sqlalchemy.orm import Session
 
-from app.db import build_engine
-from app.models import FinancialRecord, Ledger, Membership, Snapshot, User
+from app.db import build_engine, database_target
+from app.models import FinancialRecord, Ledger, Membership, Snapshot, User, now
 from conftest import BACKEND
 
 
 @pytest.mark.parametrize("sqlite_encryption", [True, False], indirect=True)
 @pytest.mark.parametrize(("old_admin_name", "new_admin_name"), [("Admin", "Administrator"), ("Wallet Admin", "Wallet Admin")])
 def test_migration_preserves_snapshots_and_account_references(
-    tmp_path, monkeypatch, sqlite_encryption, old_admin_name, new_admin_name,
+    database_url, monkeypatch, sqlite_encryption, old_admin_name, new_admin_name,
 ):
-    url = f"sqlite:///{(tmp_path / 'legacy.sqlite3').as_posix()}"
-    monkeypatch.setattr("app.config.DATABASE_URL", url)
+    monkeypatch.setattr("app.config.DATABASE_URL", database_url)
     config = Config(str(BACKEND / "alembic.ini"))
     command.upgrade(config, "0002")
 
-    engine = build_engine(url)
+    engine = build_engine(database_url)
     day = date(2025, 1, 31)
     try:
         with Session(engine) as db:
@@ -32,14 +31,14 @@ def test_migration_preserves_snapshots_and_account_references(
             db.add_all([ledger, user, admin])
             db.flush()
             db.add(Membership(ledger_id=ledger.id, user_id=user.id, role="OWNER"))
-            sql = (
-                "INSERT INTO accounts (ledger_id, name, type, balance_type, currency, institution, description, icon, "
-                "color, sort_order, is_investable, is_archived, created_at, updated_at) "
-                "VALUES (?, ?, '', ?, 'JPY', '', '', '', '', 0, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            accounts = Table("accounts", MetaData(), autoload_with=db.connection())
+            insert = accounts.insert().values(
+                ledger_id=ledger.id, type="", currency="JPY", institution="", description="", icon="", color="",
+                sort_order=0, is_investable=False, is_archived=False, created_at=now(), updated_at=now(),
             )
-            account = db.connection().exec_driver_sql(sql, (ledger.id, "Savings", "ASSET")).lastrowid
-            debt = db.connection().exec_driver_sql(sql, (ledger.id, "Credit card", "LIABILITY")).lastrowid
-            empty = db.connection().exec_driver_sql(sql, (ledger.id, "Empty", "ASSET")).lastrowid
+            account = db.execute(insert.values(name="Savings", balance_type="ASSET")).inserted_primary_key[0]
+            debt = db.execute(insert.values(name="Credit card", balance_type="LIABILITY")).inserted_primary_key[0]
+            empty = db.execute(insert.values(name="Empty", balance_type="ASSET")).inserted_primary_key[0]
             db.add_all([
                 Snapshot(account_id=account, snapshot_date=day, balance=1234, currency="JPY",
                          notes="", created_by=user.id),
@@ -61,8 +60,9 @@ def test_migration_preserves_snapshots_and_account_references(
             assert connection.exec_driver_sql("SELECT id, currency FROM accounts ORDER BY id").all() == [
                 (account, "JPY"), (debt, "JPY"), (empty, "EUR"),
             ]
-            assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
-            assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+            if engine.dialect.name == "sqlite":
+                assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+                assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
             assert connection.exec_driver_sql(
                 "SELECT users.username, ledgers.name, user_ledgers.role FROM user_ledgers "
                 "JOIN users ON users.id = user_ledgers.user_id JOIN ledgers ON ledgers.id = user_ledgers.ledger_id"
@@ -78,3 +78,11 @@ def test_migration_preserves_snapshots_and_account_references(
             )
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(("scheme", "driver"), [("mysql", "pymysql"), ("postgresql", "psycopg")])
+def test_database_url_preserves_escaped_credentials(scheme, driver):
+    target = database_target(f"{scheme}://wallet:p%40ss%25word@localhost/wallet?connect_timeout=5")
+    assert target.drivername == f"{scheme}+{driver}"
+    assert target.password == "p@ss%word"
+    assert target.query["connect_timeout"] == "5"

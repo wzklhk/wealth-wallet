@@ -5,8 +5,8 @@ from pathlib import Path
 
 from fastapi import Request
 from sqlcipher3 import dbapi2 as sqlcipher
-from sqlalchemy import create_engine, event, make_url
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, event, make_url, text
+from sqlalchemy.engine import Engine, URL
 from sqlalchemy.orm import Session
 
 from . import config
@@ -51,10 +51,25 @@ def connect_sqlite(database: str | Path, *, encrypted: bool | None = None, timeo
     return connection
 
 
+def database_target(url: str) -> URL:
+    target = make_url(url)
+    match target.drivername:
+        case "mysql":
+            target = target.set(drivername="mysql+pymysql")
+        case "postgresql":
+            target = target.set(drivername="postgresql+psycopg")
+    if target.get_backend_name() == "mysql" and "charset" not in target.query:
+        target = target.update_query_dict({"charset": "utf8mb4"})
+    return target
+
+
 def build_engine(url: str) -> Engine:
-    database_url = make_url(url)
-    if database_url.get_backend_name() != "sqlite":
-        return create_engine(url, pool_pre_ping=True)
+    database_url = database_target(url)
+    backend = database_url.get_backend_name()
+    if backend in ("mysql", "postgresql"):
+        return create_engine(database_url, pool_pre_ping=True, isolation_level="READ COMMITTED")
+    if backend != "sqlite":
+        raise ValueError("DATABASE_URL must select SQLite, MySQL or PostgreSQL")
     if database_url.database not in (None, "", ":memory:"):
         Path(database_url.database).parent.mkdir(parents=True, exist_ok=True)
     encrypted = config.SQLITE_ENCRYPTION
@@ -73,9 +88,21 @@ def build_engine(url: str) -> Engine:
     return engine
 
 
+def begin_write(db: Session) -> None:
+    if db.bind.dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        # The single Alembic version row serializes writers across app processes.
+        # Acquire it before reading business data so permission and balance checks see prior writes.
+        db.execute(text("SELECT version_num FROM alembic_version FOR UPDATE")).scalar_one()
+
+
 def get_db(request: Request) -> Iterator[Session]:
     with Session(request.app.state.engine, expire_on_commit=False) as db:
-        if db.bind.dialect.name == "sqlite":
-            writing = request.method in ("POST", "PATCH", "PUT", "DELETE")
-            db.connection().exec_driver_sql("BEGIN IMMEDIATE" if writing else "BEGIN")
+        if request.method in ("POST", "PATCH", "PUT", "DELETE"):
+            begin_write(db)
+        elif db.bind.dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN")
+        else:
+            db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         yield db

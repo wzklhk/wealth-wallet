@@ -8,6 +8,22 @@
 
 已登录用户点击「获取汇率」时，后端通过 HTTPS 向 Frankfurter 查询所选币种对和日期。请求只包含两个币种代码和日期。表单使用服务返回的实际报价日期，用户核对后手动保存。手动填写汇率可离线完成。 [Frankfurter API](https://frankfurter.dev/)
 
+## 数据库连接
+
+在 `.env` 中按部署环境设置一个 `DATABASE_URL`，首次配置可从 `.env.example` 复制。也可以通过同名进程环境变量覆盖该配置。
+
+| 数据库 | `DATABASE_URL` 示例 |
+| --- | --- |
+| SQLite（默认） | `sqlite:///./data/wealth_wallet.db` |
+| MySQL 8.0.17+ | `mysql+pymysql://wallet:password@127.0.0.1:3306/wealth_wallet?charset=utf8mb4` |
+| PostgreSQL | `postgresql+psycopg://wallet:password@127.0.0.1:5432/wealth_wallet` |
+
+`mysql://` 和 `postgresql://` 分别默认使用 PyMySQL 和 Psycopg。连接串中的用户名和密码如包含 `@`、`/` 或 `%` 等保留字符，需进行 URL 百分号编码。
+
+使用 MySQL 或 PostgreSQL 时，先创建目标数据库并授予连接用户读写数据、创建及修改应用表的权限。MySQL 使用 InnoDB，PostgreSQL 数据库使用 UTF-8 编码。启动脚本和容器会执行 Alembic 迁移。手动部署时，在仓库根目录执行 `python -m alembic -c backend/alembic.ini upgrade head`。
+
+修改连接串后，应用使用目标库里的数据。若需在新库中继续使用原有账本，可先从原库导出 Excel，再导入新库，并重新设置用户及其账本授权。
+
 ## SQLite 加密与格式转换
 
 在仓库根目录的 `.env` 或进程环境中设置 `SQLITE_ENCRYPTION`。省略此项或设置为 `true` 时，应用、Alembic、Demo 和全量备份使用 SQLCipher 4。首次创建加密库时，如果 `SQLITE_PASSWORD` 留空，程序会生成随机口令并写入 `.env`。打开已有加密库时，缺少密码会提示填写原口令。启动日志只显示自动生成的配置项和文件位置。设置为 `false` 时，应用及全量备份使用原生 SQLite，无需数据库口令。
@@ -25,9 +41,11 @@
 
 恢复会替换同一实例全部用户的数据。关闭财富钱包进程后，从根目录运行 `python -m app.maintenance restore <备份路径> --confirm`（使用脚本创建的虚拟环境，并设置 `PYTHONPATH=backend`）。备份与目标数据库须使用相同的加密模式，加密时还须使用同一密码。工具校验完整性和迁移版本，先创建恢复前备份，再通过 SQLite 备份 API 写入并清除会话。
 
+MySQL 和 PostgreSQL 由数据库管理员使用数据库原生工具做全量备份与恢复，例如 `mysqldump` 或 `pg_dump`。应用内授权账本的 Excel 和 JSON 导出适用于三种数据库。
+
 ## 服务器部署
 
-Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。Compose 从宿主机环境或 `.env` 读取预设配置，`DATABASE_URL` 使用容器内路径。自动生成的口令写入数据卷中的 `/app/data/.env`，容器重建后仍可读取。转换已有卷时，停止服务，再用 `docker compose run --rm wallet python -m app.maintenance encrypt /app/data/wallet-encrypted.db` 或对应的 `decrypt` 命令。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。完整的 PostgreSQL 验证、自动备份及外部集成在后续阶段完成。
+Docker Compose 示例将服务限制在宿主机回环地址。通过 HTTPS 反向代理访问，`APP_ENV=server` 会启用 Secure Cookie。Compose 从宿主机环境或 `.env` 读取预设配置。SQLite 连接串使用容器内路径，MySQL 或 PostgreSQL 连接串使用容器能访问的数据库主机名和端口。自动生成的口令写入数据卷中的 `/app/data/.env`，容器重建后仍可读取。转换已有 SQLite 卷时，停止服务，再用 `docker compose run --rm wallet python -m app.maintenance encrypt /app/data/wallet-encrypted.db` 或对应的 `decrypt` 命令。示例 Nginx 配置需填入实际域名和证书路径。持久化数据与备份，并验证恢复流程。
 
 ## Excel 与 CSV 导入导出
 

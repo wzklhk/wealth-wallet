@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..bootstrap import CredentialSetupError, configured_password, initial_password
 from ..config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE
+from ..db import begin_write
 from ..models import Ledger, LoginSession, Membership, User
 from ..schemas import (
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, Credentials, LanguagePreference, LedgerAccessData, LedgerGrant,
@@ -59,8 +60,7 @@ def create_user(db: DB, item: NewUser, *, admin: bool = False) -> User:
 
 def initialize_admin(engine: Engine) -> None:
     with Session(engine) as db:
-        if engine.dialect.name == "sqlite":
-            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        begin_write(db)
         configured = configured_password("ADMIN_PASSWORD")
         if db.scalar(select(User.id).limit(1)):
             if not configured and db.scalar(select(User.id).where(User.username == ADMIN_USERNAME)) is not None:
@@ -86,7 +86,8 @@ def initialize_admin(engine: Engine) -> None:
 @router.get("/auth/status")
 def status(db: DB):
     return {"initialized": bool(db.scalar(select(User.id).limit(1))),
-            "default_currency": DEFAULT_CURRENCY, "default_language": DEFAULT_LANGUAGE}
+            "default_currency": DEFAULT_CURRENCY, "default_language": DEFAULT_LANGUAGE,
+            "sqlite_backups_available": db.bind.dialect.name == "sqlite"}
 
 
 @router.post("/auth/login")

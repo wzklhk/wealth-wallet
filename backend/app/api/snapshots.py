@@ -73,8 +73,8 @@ def snapshots(db: DB, user: Viewer, account_id: int | None = None, ledger_id: in
         query = query.where(Snapshot.snapshot_date <= end)
     if paginate_by_date:
         dates = (query.with_only_columns(Snapshot.snapshot_date).distinct()
-                 .order_by(Snapshot.snapshot_date.desc()).offset(offset).limit(limit))
-        query = query.where(Snapshot.snapshot_date.in_(dates))
+                 .order_by(Snapshot.snapshot_date.desc()).offset(offset).limit(limit).subquery())
+        query = query.join(dates, dates.c.snapshot_date == Snapshot.snapshot_date)
     else:
         query = query.offset(offset).limit(limit)
     query = query.order_by(Snapshot.snapshot_date.desc(), Snapshot.id.desc())

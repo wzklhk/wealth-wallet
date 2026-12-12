@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .api.auth import create_user
 from .config import DATABASE_URL
-from .db import build_engine
+from .db import begin_write, build_engine
 from .models import User
 from .schemas import PASSWORD_MIN_LENGTH, AccountData, LedgerData, NewUser, RateData, SnapshotData
 from .services.entries import add_account, add_ledger, save_rate, save_snapshot
@@ -16,6 +16,7 @@ from .services.reporting import months
 
 
 def seed(db: Session, password: str, language: str):
+    begin_write(db)
     if db.scalar(select(User.id).limit(1)):
         raise ValueError("Demo seed requires a new, migrated database")
     user = create_user(db, NewUser(username="demo", display_name="Alex", password=password,

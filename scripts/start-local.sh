@@ -50,7 +50,7 @@ initialize_backend() {
     fi
     export PYTHONPATH="$backend_path${PYTHONPATH:+$path_separator$PYTHONPATH}"
     if ! "$python" -m pip show wealth-wallet >/dev/null 2>&1 ||
-        ! "$python" -m pip show sqlcipher3 >/dev/null 2>&1; then
+        ! "$python" -c 'from importlib.util import find_spec; import sys; sys.exit(not all(find_spec(name) for name in ("cryptography", "psycopg", "psycopg_binary", "pymysql", "sqlcipher3")))' >/dev/null 2>&1; then
         "$python" -m pip install -e ./backend
     fi
     "$python" -m alembic -c backend/alembic.ini upgrade head

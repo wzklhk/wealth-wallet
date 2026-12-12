@@ -2,6 +2,7 @@
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.mysql import DATETIME
 
 revision = "0002"
 down_revision = "0001"
@@ -10,7 +11,8 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("financial_records", sa.Column("voided_at", sa.DateTime(), nullable=True))
+    timestamp_type = sa.DateTime().with_variant(DATETIME(fsp=6), "mysql")
+    op.add_column("financial_records", sa.Column("voided_at", timestamp_type, nullable=True))
 
 
 def downgrade():

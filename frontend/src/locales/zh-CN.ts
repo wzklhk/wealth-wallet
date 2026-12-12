@@ -387,6 +387,7 @@ export default {
     sourceOrCorrectionReason: "来源或修正依据",
     swapRateCurrencies: "交换币种并重新填写报价",
     sqliteBackupAndRestore: "SQLite 备份和恢复",
+    serverBackupInstructions: "请使用数据库服务本身的备份和恢复工具。",
     status: "状态",
     superseded: "已修正",
     updatePassword: "更新密码",

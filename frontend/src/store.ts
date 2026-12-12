@@ -9,6 +9,7 @@ type CurrencyNames = Record<string, Record<Language, string>>
 
 export const useWallet = defineStore('wallet', () => {
   const user = ref<User | null>(null)
+  const sqliteBackupsAvailable = ref(true)
   const ledgers = ref<Ledger[]>([])
   // The previous theme stored light by default, so only a choice of the new light palette overrides black and gold.
   const dark = ref(localStorage.getItem('wealth-theme') !== 'light-gold')
@@ -40,7 +41,8 @@ export const useWallet = defineStore('wallet', () => {
   }, { immediate: true, flush: 'sync' })
 
   async function bootstrap() {
-    const result = await api.get<{ default_language: Language }>('/auth/status')
+    const result = await api.get<{ default_language: Language; sqlite_backups_available: boolean }>('/auth/status')
+    sqliteBackupsAvailable.value = result.data.sqlite_backups_available ?? true
     if (!savedLanguage) guestLanguage.value = supportedLanguage(result.data.default_language) ?? defaultLanguage
     try { user.value = (await api.get<User>('/users/me')).data }
     catch (error) {
@@ -88,7 +90,7 @@ export const useWallet = defineStore('wallet', () => {
     user.value = null
     ledgers.value = []
   }
-  return { user, ledgers, dark, hidden, language,
+  return { user, ledgers, dark, hidden, language, sqliteBackupsAvailable,
     guestLanguage, savingProfile, currencyNames, currencyOptions, loadingCurrencies, currencyLoadFailed,
     bootstrap, refreshLedgers, loadCurrencies, saveProfile, logout }
 })

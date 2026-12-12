@@ -8,11 +8,13 @@ import pytest
 from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import Column, ForeignKey, MetaData, Table
 from sqlalchemy.orm import Session
 
 from app.api.auth import create_user
 from app.db import connect_sqlite
 from app.maintenance import restore
+from app.models import Ledger
 from app.schemas import NewUser
 from app.services.workbooks import xlsx_bytes
 from conftest import HEADERS, PASSWORD
@@ -607,10 +609,11 @@ def test_ledger_delete_rolls_back_if_parent_delete_fails(app):
             "currency": "CNY", "amount": "10", "record_type": "EXPENSE",
         }).json()
         with app.state.engine.begin() as connection:
-            connection.exec_driver_sql("""
-                CREATE TRIGGER reject_ledger_delete BEFORE DELETE ON ledgers
-                BEGIN SELECT RAISE(ABORT, 'test ledger delete failure'); END
-            """)
+            guard = Table("test_ledger_delete_guard", MetaData(),
+                          Column("ledger_id", ForeignKey(Ledger.__table__.c.id), primary_key=True),
+                          mysql_engine="InnoDB")
+            guard.create(connection)
+            connection.execute(guard.insert().values(ledger_id=book))
 
         call(client, "DELETE", path, status=409)
         assert call(client, "GET", path).json()["member_count"] == 1
@@ -1243,8 +1246,10 @@ def test_current_month_records_and_voiding(app, admin):
         assert db.exec_driver_sql("SELECT voided_at FROM financial_records").scalar() is not None
 
 
+@pytest.mark.sqlite_only
 @pytest.mark.parametrize("sqlite_encryption", [True, False], indirect=True)
 def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path, sqlite_encryption):
+    assert call(admin, "GET", "/auth/status").json()["sqlite_backups_available"]
     old = ledger(admin, "Before")
     output = call(admin, "POST", "/backups")
     assert output.content.startswith(b"SQLite format 3\x00") == (not sqlite_encryption)
@@ -1261,3 +1266,10 @@ def test_backup_and_restore_with_pre_restore_copy(app, admin, tmp_path, sqlite_e
     assert before.read_bytes().startswith(b"SQLite format 3\x00") == (not sqlite_encryption)
     with closing(connect_sqlite(before)) as db:
         assert db.execute("SELECT id FROM ledgers ORDER BY id").fetchall() == [(old,), (after,)]
+
+
+def test_server_databases_use_native_backup_tools(app, admin):
+    if app.state.engine.dialect.name == "sqlite":
+        pytest.skip("Requires a database server")
+    assert not call(admin, "GET", "/auth/status").json()["sqlite_backups_available"]
+    assert call(admin, "POST", "/backups", status=409).json()["detail"] == "Use the database server's backup tools"

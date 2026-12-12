@@ -32,7 +32,7 @@ function Initialize-Backend {
     }
     & $python -m pip show wealth-wallet | Out-Null
     if ($LASTEXITCODE -eq 0) {
-        & $python -m pip show sqlcipher3 | Out-Null
+        & $python -c "from importlib.util import find_spec; import sys; sys.exit(not all(find_spec(name) for name in ('cryptography', 'psycopg', 'psycopg_binary', 'pymysql', 'sqlcipher3')))"
     }
     if ($LASTEXITCODE -ne 0) {
         & $python -m pip install -e './backend'

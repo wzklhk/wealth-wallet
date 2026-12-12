@@ -208,13 +208,14 @@ function exportFile(format: string) {
   </div>
 
   <article v-else-if="tab === 'backup'" class="panel">
-    <div class="panel-heading"><div><h2>{{ t('settings.sqliteBackupAndRestore') }}</h2><p>{{ t('settings.backupDescription') }}</p></div><DatabaseBackup :size="22" /></div>
-    <div class="data-form panel-form" v-if="wallet.user?.is_admin">
+    <div class="panel-heading"><div><h2>{{ t(wallet.sqliteBackupsAvailable ? 'settings.sqliteBackupAndRestore' : 'settings.backup') }}</h2><p>{{ t('settings.backupDescription') }}</p></div><DatabaseBackup :size="22" /></div>
+    <p v-if="!wallet.user?.is_admin" class="panel-form">{{ t('settings.backupAdminOnly') }}</p>
+    <p v-else-if="!wallet.sqliteBackupsAvailable" class="panel-form">{{ t('settings.serverBackupInstructions') }}</p>
+    <div v-else class="data-form panel-form">
       <button class="button primary form-submit" :disabled="busy" @click="run(() => download('/backups','wealth-wallet.sqlite3'))"><Download :size="17" />{{ t('settings.createAndDownloadBackup') }}</button>
       <p>{{ t('settings.restoreInstructions') }}</p>
       <code>python -m app.maintenance restore FILE --confirm</code>
     </div>
-    <p v-else class="panel-form">{{ t('settings.backupAdminOnly') }}</p>
   </article>
 
   <el-dialog v-model="rateDialog" :title="correction ? t('settings.correctExchangeRate') : t('settings.newRate')" width="min(520px, 94vw)">
