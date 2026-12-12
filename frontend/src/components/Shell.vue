@@ -68,7 +68,7 @@ async function logout() {
           <RouterLink to="/settings" class="top-avatar avatar" :aria-label="t('navigation.profileSettings')">{{ wallet.user?.display_name.slice(0, 1) }}</RouterLink>
         </div>
       </header>
-      <main class="page-content"><slot /></main>
+      <main class="page-content" :class="{ 'page-content--analytics': route.path === '/analytics' }"><slot /></main>
     </div>
   </div>
 </template>

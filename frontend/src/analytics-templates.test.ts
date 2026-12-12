@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ChartWorkspace } from './analytics-charts'
-import { copyAnalyticsSetup, readAnalyticsTemplates, replaceAnalyticsTemplate, type AnalyticsQuery } from './analytics-templates'
+import { dateRangeError, isRecentRange, recentDates, type AnalyticsQuery } from './analytics-query'
+import { copyAnalyticsSetup, readAnalyticsTemplates, replaceAnalyticsTemplate } from './analytics-templates'
 
 const query: AnalyticsQuery = {
-  day: '2026-02-28', period: 'custom', start: '2025-08-01', ledgerIds: [6, 8],
+  day: '2026-02-28', period: 'custom', start: '2025-08-01', granularity: 'month', ledgerIds: [6, 8],
   ledgerType: 'Family', accountId: 12, accountType: 'Savings', currency: 'USD',
 }
 const workspace: ChartWorkspace = {
@@ -20,9 +21,18 @@ describe('analytics templates', () => {
   it('restores the applied dates, scope, currency, chart order, indicators and layout together', () => {
     const templates = [
       { name: 'Custom', ...copyAnalyticsSetup(query, workspace) },
-      { name: 'Annual', query: { ...query, period: 12, start: '', accountId: undefined }, workspace },
+      { name: 'Annual', query: { ...query, period: 12, start: '2025-03-01', granularity: 'week', accountId: undefined }, workspace },
+      { name: 'Three days', query: { ...query, period: 'recent', start: '2026-02-26', granularity: 'day', recent: { count: 3, unit: 'days' } }, workspace },
+      { name: 'By year', query: { ...query, start: '2024-01-01', granularity: 'year' }, workspace },
     ]
     expect(readAnalyticsTemplates(JSON.stringify(templates))).toEqual(templates)
+  })
+
+  it('recovers the start date for an old preset template from its saved end date', () => {
+    const legacy = { name: 'Old preset', query: { ...query, period: 6, start: '', granularity: undefined }, workspace }
+    expect(readAnalyticsTemplates(JSON.stringify([legacy]))).toEqual([
+      { ...legacy, query: { ...legacy.query, start: '2025-09-01', granularity: 'month' } },
+    ])
   })
 
   it('keeps templates independent from later changes to the restored workspace', () => {
@@ -56,5 +66,23 @@ describe('analytics templates', () => {
       { ...valid, name: 'Invalid charts', workspace: null },
     ]))).toEqual([valid])
     expect(readAnalyticsTemplates('invalid')).toEqual([])
+  })
+})
+
+describe('analytics query dates', () => {
+  it('fills both dates and includes the end date when counting recent days', () => {
+    expect(recentDates('2024-03-01', { count: 3, unit: 'days' })).toEqual({ start: '2024-02-28', day: '2024-03-01' })
+    expect(recentDates('2026-01-31', { count: 2, unit: 'months' })).toEqual({ start: '2025-12-01', day: '2026-01-31' })
+  })
+
+  it('rejects invalid dates and recent counts before a query or template save', () => {
+    expect(dateRangeError('2026-02-28', '2026-02-28', '2026-02-28')).toBeUndefined()
+    expect(dateRangeError('', '2026-02-28')).toBe('analytics.invalidDateRange')
+    expect(dateRangeError('2026-03-01', '2026-02-28')).toBe('analytics.reversedDateRange')
+    expect(dateRangeError('2026-02-28', '2026-03-01', '2026-02-28')).toBe('analytics.futureEndDate')
+    expect(dateRangeError('2020-01-01', '2026-02-28')).toBe('analytics.dateRangeTooLong')
+    expect(isRecentRange({ count: 0, unit: 'days' })).toBe(false)
+    expect(isRecentRange({ count: 1.5, unit: 'months' })).toBe(false)
+    expect(isRecentRange({ count: 61, unit: 'months' })).toBe(false)
   })
 })

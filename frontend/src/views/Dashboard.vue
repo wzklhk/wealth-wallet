@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUpRight, CalendarDays, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
+import { ArrowUpRight, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { allocationDimensions } from '../analytics-charts'
+import { analyticsRangeError, defaultAnalyticsRange } from '../analytics-query'
 import { api, errorMessage } from '../api'
 import { balanceTrendAmount, type BalanceKey } from '../balance-trend'
 import { chartPalette as createChartPalette } from '../chart-palette'
+import AnalyticsRangeFields from '../components/AnalyticsRangeFields.vue'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import LedgerIcon from '../components/LedgerIcon.vue'
-import { formatDate, localDate, money, percentage } from '../format'
+import { formatDate, formatHistoryDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Account, HistoricalBalance, Report } from '../types'
@@ -18,8 +20,9 @@ const { t } = useI18n()
 const wallet = useWallet()
 const route = useRoute()
 const defaultCurrency = computed(() => wallet.user?.base_currency || 'CNY')
-const day = ref(localDate())
-const start = ref('')
+const rangeDraft = ref(defaultAnalyticsRange())
+const selectedRange = shallowRef(rangeDraft.value)
+const rangeError = computed(() => analyticsRangeError(rangeDraft.value))
 const ledgerIds = ref<number[]>(route.query.ledger ? [Number(route.query.ledger)] : [])
 const accountId = ref<number | undefined>(route.query.account ? Number(route.query.account) : undefined)
 const ledgerType = ref('')
@@ -33,25 +36,20 @@ const trend = ref('balance')
 const dimension = ref('account_type')
 const openLedgerIds = ref<number[]>([])
 const seenLedgers = new Set<number>()
-const period = ref('6m')
 let request = 0
 
-function periodStart(value: string) {
-  if (value === 'custom') return
-  if (value === '6m') { start.value = ''; return }
-  const [year, month] = day.value.split('-').map(Number)
-  if (!year || !month) return
-  start.value = localDate(new Date(year, month - Number(value.slice(0, -1)), 1))
+function applyRange() {
+  if (!rangeError.value) selectedRange.value = { ...rangeDraft.value }
 }
-watch([period, day], () => periodStart(period.value))
+
 async function load() {
-  if (!day.value) return
   const id = ++request
   busy.value = true
   error.value = ''
   try {
     const data = await api.get<Report>('/dashboard', { params: {
-      day: day.value, start: start.value || undefined, currency: currency.value || undefined,
+      day: selectedRange.value.day, start: selectedRange.value.start, granularity: selectedRange.value.granularity,
+      currency: currency.value || undefined,
       ledger_id: ledgerIds.value.length ? ledgerIds.value : undefined, account_id: accountId.value,
       ledger_type: ledgerType.value || undefined, account_type: accountType.value || undefined,
     } })
@@ -60,7 +58,7 @@ async function load() {
     if (id === request) { error.value = errorMessage(err); report.value = undefined }
   } finally { if (id === request) busy.value = false }
 }
-watch([day, start, ledgerIds, accountId, currency, ledgerType, accountType, defaultCurrency], load, { immediate: true })
+watch([selectedRange, ledgerIds, accountId, currency, ledgerType, accountType, defaultCurrency], load, { immediate: true })
 watch(report, value => {
   for (const ledger of value?.ledgers || []) {
     if (!seenLedgers.has(ledger.id) && !ledger.is_hidden) openLedgerIds.value.push(ledger.id)
@@ -74,8 +72,9 @@ const fmt = (value: string | null | undefined, code: string | null = report.valu
   money(value, code, wallet.language, wallet.hidden)
 const pct = (value: string | null | undefined) => percentage(value, wallet.language, wallet.hidden)
 const history = computed(() => report.value?.history || [])
+const historyGranularity = computed(() => report.value?.history_granularity ?? 'month')
 const trendRange = computed(() => trend.value === 'cash' ? undefined
-  : `${history.value[0]?.date}/${history.value.at(-1)?.date}`)
+  : `${historyGranularity.value}/${history.value[0]?.date}/${history.value.at(-1)?.date}`)
 const hasTrend = computed(() => {
   if (trend.value === 'cash') return history.value.some(point => point.recorded_income != null || point.recorded_expense != null)
   return history.value.some(point => point.ledgers.length > 0)
@@ -130,7 +129,7 @@ const trendOption = computed(() => {
     color: colors, legend: { bottom: 0, textStyle: { color: text }, itemWidth: 12, itemHeight: 8 },
     grid: { left: 9, right: 12, top: 22, bottom: 34, containLabel: true },
     tooltip: { ...chartTooltip.value, trigger: 'axis' },
-    xAxis: { type: 'category', data: points.map(item => formatDate(item.date, wallet.language, true)), axisLabel: { color: text }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
+    xAxis: { type: 'category', data: points.map(item => formatHistoryDate(item.date, wallet.language, historyGranularity.value)), axisLabel: { color: text }, axisTick: { show: false }, axisLine: { lineStyle: { color: line } } },
     yAxis: { type: 'value', axisLabel: { color: text, formatter: (value: number) => new Intl.NumberFormat(wallet.language, { notation: 'compact', maximumFractionDigits: 1 }).format(value) }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
     series,
   }
@@ -158,13 +157,14 @@ const pieOption = computed(() => {
         <p>{{ t('dashboard.overviewDescription') }}</p></div>
       <RouterLink class="button primary" :to="{ path: '/snapshots', query: { mode: 'batch' } }"><Plus :size="18" />{{ t('common.updateBalances') }}</RouterLink>
     </div>
+    <form class="panel data-form overview-range" @submit.prevent="applyRange">
+      <AnalyticsRangeFields v-model="rangeDraft" />
+      <div class="overview-range-actions">
+        <button type="button" class="button secondary compact" @click="rangeDraft = defaultAnalyticsRange()">{{ t('analytics.resetQuery') }}</button>
+        <button type="submit" class="button primary compact" :disabled="!!rangeError">{{ t('analytics.applyQuery') }}</button>
+      </div>
+    </form>
     <div class="filter-bar">
-      <label class="filter-label filter-control"><CalendarDays :size="16" aria-hidden="true" /><input v-model="day" type="date" :max="localDate()" :aria-label="t('dashboard.valuationDate')" /></label>
-      <el-select v-model="period" class="filter-control" fit-input-width :aria-label="t('dashboard.range')">
-        <el-option v-for="count in [6, 12, 36]" :key="count" :value="count + 'm'" :label="t('dashboard.months', { count })" />
-        <el-option value="custom" :label="t('dashboard.custom')" />
-      </el-select>
-      <label v-if="period === 'custom'" class="filter-label filter-control">{{ t('dashboard.from') }}<input v-model="start" type="date" :max="day" /></label>
       <el-select v-model="ledgerIds" multiple collapse-tags fit-input-width :placeholder="t('dashboard.includedLedgers')" class="filter-control" :aria-label="t('common.ledgers')">
         <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :label="ledger.name" :title="ledger.name" :value="ledger.id" />
       </el-select>
@@ -200,13 +200,13 @@ const pieOption = computed(() => {
         <article class="metric-card"><div class="metric-top"><span>{{ t('dashboard.totalLiabilities') }}</span><span class="metric-icon peach"><Layers3 :size="20" /></span></div><strong>{{ fmt(report.liabilities) }}</strong><small>{{ t('dashboard.asOf') }} · {{ formatDate(report.date, wallet.language) }}</small></article>
       </div>
       <div class="chart-grid">
-        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('dashboard.monthlyCurrency', { currency: report.currency }) }}</p><p v-if="hasTrend && hasIncompleteHistory && !wallet.hidden">{{ t('dashboard.incompleteTrend') }}</p><p v-if="hasTrend && hasEstimatedHistory && !wallet.hidden">{{ t('dashboard.estimatedTrend') }}</p></div>
+        <article class="panel"><div class="panel-heading"><div><h2>{{ t('dashboard.wealthHistory') }}</h2><p>{{ t('analytics.historyCurrency', { currency: report.currency, granularity: t(`analytics.granularity_${historyGranularity}`) }) }}</p><p v-if="hasTrend && hasIncompleteHistory && !wallet.hidden">{{ t('dashboard.incompleteTrend') }}</p><p v-if="hasTrend && hasEstimatedHistory && !wallet.hidden">{{ t('dashboard.estimatedTrend') }}</p></div>
           <el-select v-model="trend" class="chart-select" fit-input-width :aria-label="t('dashboard.chartView')">
             <el-option value="balance" :label="t('dashboard.balances')" />
             <el-option value="ledgers" :label="t('dashboard.byLedger')" />
             <el-option value="cash" :label="t('dashboard.cashFlow')" />
           </el-select></div>
-          <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :transition-key="trendRange" :label="t('dashboard.monthlyWealthHistory')" />
+          <Chart v-if="hasTrend && !wallet.hidden" :option="trendOption" :transition-key="trendRange" :label="t('dashboard.wealthHistory')" />
           <div v-else class="chart-empty"><component :is="wallet.hidden ? EyeOff : LineChart" :size="30" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noHistoryForThisViewYet') }}</p></div>
         </article>
         <article class="panel allocation-panel"><div class="panel-heading"><div><h2>{{ t('dashboard.assetAllocation') }}</h2><p>{{ allocations.some(item => item.amount === null) ? t('dashboard.allocationIncomplete') : t('dashboard.allocationDescription') }}</p></div>
@@ -251,3 +251,8 @@ const pieOption = computed(() => {
     </template>
   </section>
 </template>
+
+<style scoped>
+.overview-range { padding: 12px 16px; }
+.overview-range-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -148,9 +148,9 @@ code { overflow-wrap: anywhere; background: var(--surface-alt); padding: 6px 9px
 .sidebar-user > div { flex: 1; min-width: 0; display: grid; }
 .sidebar-user strong, .sidebar-user small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .avatar { display: inline-grid; place-items: center; width: 35px; height: 35px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 760; flex-shrink: 0; }
-.workspace { margin-left: 223px; }
+.workspace { --workspace-topbar-height: 66px; margin-left: 223px; }
 .topbar {
-  min-height: 66px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 31px;
+  min-height: var(--workspace-topbar-height); background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 31px;
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
 }
 .breadcrumbs, .top-actions, .inline-actions { display: flex; align-items: center; gap: 9px; }
@@ -159,6 +159,7 @@ code { overflow-wrap: anywhere; background: var(--surface-alt); padding: 6px 9px
 .top-avatar { margin-left: 5px; }
 .mobile-menu, .mobile-scrim, .mobile-brand { display: none; }
 .page-content { max-width: 1550px; margin: auto; padding: 30px 31px 45px; }
+.page-content.page-content--analytics { max-width: none; padding: 0; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
 .page-heading p, .panel-heading p, .ledger-card p { color: var(--muted); margin-top: 5px; }
 .filter-bar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 17px; }
@@ -340,8 +341,8 @@ td > input { width: 100%; min-width: 108px; }
   .sidebar.mobile-open { display: flex; }
   .mobile-menu { display: inline-flex; }
   .mobile-scrim { display: block; position: fixed; inset: 0; z-index: 9; border: 0; background: #100f0e99; }
-  .workspace { margin-left: 0; }
-  .topbar { min-height: 56px; padding: 0 14px; }
+  .workspace { --workspace-topbar-height: 56px; margin-left: 0; }
+  .topbar { padding: 0 14px; }
   .page-content { padding: 20px 14px 34px; }
   .chart-grid { grid-template-columns: minmax(0,1fr); gap: 0; }
   .settings-grid { grid-template-columns: minmax(0,1fr); gap: 0; }

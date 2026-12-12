@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, localDate, money, percentage } from './format'
+import { formatDate, formatHistoryDate, localDate, money, percentage } from './format'
 
 describe('financial display', () => {
   it('keeps missing values and zero visually distinct', () => {
@@ -23,6 +23,8 @@ describe('financial display', () => {
     expect(formatDate('2026-01-02', 'zh-CN')).toBe('2026年1月2日')
     expect(formatDate('2026-01-02', 'en', true)).toBe('Jan 2026')
     expect(formatDate('2026-01-02', 'zh-CN', true)).toBe('2026年1月')
+    expect(formatHistoryDate('2025-12-31', 'en', 'year')).toBe('2025')
+    expect(formatHistoryDate('2026-01-02', 'zh-CN', 'year')).toBe('2026年')
     expect(formatDate(null, 'zh-CN')).toBe('—')
   })
 })

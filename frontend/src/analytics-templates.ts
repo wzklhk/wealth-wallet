@@ -1,18 +1,7 @@
 import { normalizeChartWorkspace, type ChartWorkspace } from './analytics-charts'
+import { analyticsPeriods, dateRangeError, historyGranularities, isCalendarDate, isRecentRange, recentDates, type AnalyticsQuery } from './analytics-query'
 
-export const analyticsPeriods = [6, 12, 36] as const
 export const templateNameLimit = 80
-
-export interface AnalyticsQuery {
-  day: string
-  period: typeof analyticsPeriods[number] | 'custom'
-  start: string
-  ledgerIds: number[]
-  ledgerType: string
-  accountId: number | undefined
-  accountType: string
-  currency: string
-}
 
 export interface AnalyticsTemplate {
   name: string
@@ -22,15 +11,9 @@ export interface AnalyticsTemplate {
 
 export function copyAnalyticsSetup(query: AnalyticsQuery, workspace: ChartWorkspace) {
   return {
-    query: { ...query, ledgerIds: [...query.ledgerIds] },
+    query: { ...query, ledgerIds: [...query.ledgerIds], recent: query.recent && { ...query.recent } },
     workspace: { ...workspace, charts: workspace.charts.map(chart => ({ ...chart, indicators: [...chart.indicators] })) },
   }
-}
-
-function isCalendarDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false
-  const date = new Date(value + 'T00:00:00Z')
-  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value
 }
 
 function isRecordId(value: unknown): value is number {
@@ -39,17 +22,20 @@ function isRecordId(value: unknown): value is number {
 
 function readQuery(value: unknown): AnalyticsQuery | undefined {
   if (!value || typeof value !== 'object') return
-  const { day, period, start: selectedStart, ledgerIds, ledgerType, accountId, accountType, currency } = value as Partial<AnalyticsQuery>
-  if (!isCalendarDate(day) || period === undefined || (period !== 'custom' && !analyticsPeriods.includes(period)) ||
+  const { day, period, start: selectedStart, recent, granularity = 'month', ledgerIds, ledgerType, accountId, accountType, currency } =
+    value as Partial<AnalyticsQuery>
+  if (!isCalendarDate(day) || period === undefined || (typeof period === 'number' && !analyticsPeriods.includes(period)) ||
+      (typeof period !== 'number' && period !== 'recent' && period !== 'custom') ||
+      (period === 'recent' && !isRecentRange(recent)) ||
+      !historyGranularities.includes(granularity) ||
       !Array.isArray(ledgerIds) || !ledgerIds.every(isRecordId) || (accountId != null && !isRecordId(accountId)) ||
       typeof ledgerType !== 'string' || typeof accountType !== 'string' || typeof currency !== 'string') return
-  let start = ''
-  if (period === 'custom') {
-    if (!isCalendarDate(selectedStart) || selectedStart > day) return
-    start = selectedStart
-  }
+  // Earlier preset templates stored the end date and derived their first month when queried.
+  const start = typeof period === 'number' && (selectedStart === '' || selectedStart === undefined)
+    ? recentDates(day, { count: period, unit: 'months' }).start : selectedStart
+  if (!isCalendarDate(start) || dateRangeError(start, day)) return
   return {
-    day, period, start, ledgerIds, ledgerType,
+    day, period, start, granularity, recent: period === 'recent' ? recent : undefined, ledgerIds, ledgerType,
     accountId: accountId ?? undefined, accountType, currency,
   }
 }

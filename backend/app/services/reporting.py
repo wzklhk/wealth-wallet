@@ -1,16 +1,21 @@
+from bisect import bisect_left
 from calendar import monthrange
 from collections import defaultdict, deque
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, localcontext
+from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from ..models import Account, FinancialRecord, Ledger, Membership, Snapshot, User
+from ..models import Account, ExchangeRate, FinancialRecord, Ledger, Membership, Snapshot, User
 from ..security import ledger_access
 from .entries import current_rates
 from .money import as_major, decimal_text, quantize
+
+
+HistoryGranularity = Literal["day", "week", "month", "year"]
 
 
 class Rates:
@@ -24,13 +29,30 @@ class Rates:
         for row in db.scalars(query.order_by(query.selected_columns.rate_date.desc(), query.selected_columns.id.desc())):
             if row.quote_currency in self.edges[row.base_currency]:
                 continue
-            rate = Decimal(row.rate)
-            details = dict(id=row.id, rate_date=row.rate_date, source=row.source,
-                           base_currency=row.base_currency, quote_currency=row.quote_currency, rate=row.rate)
-            with localcontext() as arithmetic:
-                arithmetic.prec = 64
-                self.edges[row.base_currency][row.quote_currency] = (rate, {**details, "inverse": False})
-                self.edges[row.quote_currency][row.base_currency] = (Decimal(1) / rate, {**details, "inverse": True})
+            self._apply(row)
+
+    def _apply(self, row: ExchangeRate) -> None:
+        rate = Decimal(row.rate)
+        details = dict(id=row.id, rate_date=row.rate_date, source=row.source,
+                       base_currency=row.base_currency, quote_currency=row.quote_currency, rate=row.rate)
+        with localcontext() as arithmetic:
+            arithmetic.prec = 64
+            self.edges[row.base_currency][row.quote_currency] = (rate, {**details, "inverse": False})
+            self.edges[row.quote_currency][row.base_currency] = (Decimal(1) / rate, {**details, "inverse": True})
+
+    @classmethod
+    def timeline(cls, db: Session, days: list[date]):
+        if not days:
+            return
+        rates = cls(db, days[0], as_of=True)
+        query = current_rates().where(ExchangeRate.rate_date > days[0], ExchangeRate.rate_date <= days[-1])
+        later = iter(db.scalars(query.order_by(ExchangeRate.rate_date, ExchangeRate.id)).all())
+        quote = next(later, None)
+        for day in days:
+            while quote is not None and quote.rate_date <= day:
+                rates._apply(quote)
+                quote = next(later, None)
+            yield rates
 
     def factor(self, source: str, target: str):
         queue = deque([(source, Decimal(1), [])])
@@ -113,13 +135,10 @@ def totals(rows: list[dict], code: str) -> dict:
 def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, account_id=None,
               rates: Rates | None = None, fallback_rates: Rates | None = None) -> dict:
     selected = [(ledger, member) for ledger, member in ledgers if not ledger.archived_at or ledger.archived_at > day]
-    latest = select(
-        Snapshot.id, Snapshot.account_id,
-        func.row_number().over(partition_by=Snapshot.account_id, order_by=Snapshot.snapshot_date.desc()).label("rn"),
-    ).where(Snapshot.snapshot_date <= day).subquery()
-    query = select(Account, Snapshot).outerjoin(
-        latest, (latest.c.account_id == Account.id) & (latest.c.rn == 1),
-    ).outerjoin(Snapshot, Snapshot.id == latest.c.id).where(
+    latest = select(Snapshot.id).where(Snapshot.account_id == Account.id, Snapshot.snapshot_date <= day).order_by(
+        Snapshot.snapshot_date.desc(),
+    ).limit(1).correlate(Account).scalar_subquery()
+    query = select(Account, Snapshot).outerjoin(Snapshot, Snapshot.id == latest).where(
         Account.ledger_id.in_([ledger.id for ledger, _ in selected]),
         Account.opened_on.is_(None) | (Account.opened_on <= day),
         Account.archived_at.is_(None) | (Account.archived_at > day),
@@ -172,8 +191,8 @@ def valuation(db: Session, ledgers, day: date, code: str, *, account_type=None, 
     }
 
 
-def finance_totals(db: Session, ids: list[int], start: date, end: date, code: str, *,
-                   account_id: int | None = None, account_type: str | None = None) -> dict:
+def _finance_rows(db: Session, ids: list[int], start: date, end: date, *,
+                  account_id: int | None = None, account_type: str | None = None) -> list[FinancialRecord]:
     # A declared current-month summary is visible from the date it was entered.
     # Closed months use their full-period totals, even when entered retrospectively.
     recorded_by = datetime.combine(end, time.max)
@@ -191,22 +210,28 @@ def finance_totals(db: Session, ids: list[int], start: date, end: date, code: st
     rows = list(db.scalars(query.order_by(FinancialRecord.id)))
     monthly = {(r.ledger_id, r.period_start, r.record_type, r.currency, r.category) for r in rows
                if r.granularity == "MONTHLY" and r.period_start >= start}
+    selected = []
+    for row in rows:
+        if row.granularity == "MONTHLY":
+            if row.period_start < start:
+                continue
+        else:
+            key = (row.ledger_id, row.record_date.replace(day=1), row.record_type, row.currency)
+            if (*key, row.category) in monthly or (*key, "") in monthly:
+                continue
+        selected.append(row)
+    return selected
+
+
+def _summarize_finance(db: Session, rows: list[FinancialRecord], end: date, code: str, rates_by_day: dict) -> dict:
     totals_by_type: dict = defaultdict(Decimal)
     classified: dict = defaultdict(Decimal)
     known_types = set()
     missing_types = set()
     missing_rates = []
-    rates_by_day: dict = {}
     with localcontext() as arithmetic:
         arithmetic.prec = 384
         for row in rows:
-            if row.granularity == "MONTHLY":
-                if row.period_start < start:
-                    continue
-            else:
-                key = (row.ledger_id, row.record_date.replace(day=1), row.record_type, row.currency)
-                if (*key, row.category) in monthly or (*key, "") in monthly:
-                    continue
             known_types.add(row.record_type)
             valued_on = min(row.record_date, end)
             if valued_on not in rates_by_day:
@@ -245,6 +270,29 @@ def finance_totals(db: Session, ids: list[int], start: date, end: date, code: st
         }
 
 
+def finance_totals(db: Session, ids: list[int], start: date, end: date, code: str, *,
+                   account_id: int | None = None, account_type: str | None = None) -> dict:
+    rows = _finance_rows(db, ids, start, end, account_id=account_id, account_type=account_type)
+    return _summarize_finance(db, rows, end, code, {})
+
+
+def cash_flow_history(db: Session, ids: list[int], periods: list[tuple[date, date]], code: str, *,
+                      account_id: int | None = None, account_type: str | None = None):
+    ends = [end for _, end in periods]
+    rows = _finance_rows(db, ids, periods[0][0], ends[-1], account_id=account_id, account_type=account_type)
+    grouped: dict[int, list[FinancialRecord]] = defaultdict(list)
+    for row in rows:
+        # A monthly summary is counted once at month end, or at the report end for an open month.
+        grouped[bisect_left(ends, min(row.record_date, ends[-1]))].append(row)
+    rates_by_day: dict = {}
+    for index, end in enumerate(ends):
+        if index in grouped:
+            totals = _summarize_finance(db, grouped[index], end, code, rates_by_day)
+            yield totals["recorded_income"], totals["recorded_expense"]
+        else:
+            yield None, None
+
+
 def months(start: date, end: date):
     day = start.replace(day=1)
     while day <= end:
@@ -253,6 +301,23 @@ def months(start: date, end: date):
         if last >= end:
             break
         day = last + timedelta(days=1)
+
+
+def report_periods(start: date, end: date, granularity: HistoryGranularity):
+    if granularity == "month":
+        yield from months(start, end)
+        return
+    while start <= end:
+        if granularity == "year":
+            last = min(start.replace(month=12, day=31), end)
+        elif granularity == "week":
+            last = start + timedelta(days=min(6 - start.weekday(), (end - start).days))
+        else:
+            last = start
+        yield start, last
+        if last == end:
+            break
+        start = last + timedelta(days=1)
 
 
 def asset_allocations(report: dict, *, include_shares: bool = False) -> dict:

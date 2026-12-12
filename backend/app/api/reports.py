@@ -7,7 +7,9 @@ from fastapi import APIRouter, HTTPException, Query
 from ..schemas import Currency
 from ..security import DB, Viewer, account_access
 from ..services.money import decimal_text
-from ..services.reporting import Rates, asset_allocations, finance_totals, months, pick_ledgers, valuation
+from ..services.reporting import (
+    HistoryGranularity, Rates, asset_allocations, cash_flow_history, finance_totals, pick_ledgers, report_periods, valuation,
+)
 
 router = APIRouter(tags=["Dashboard and analytics"])
 
@@ -40,7 +42,7 @@ def balance_sheet(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Q
 def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query()] = None,
               day: date | None = None, start: date | None = None, currency: Currency | None = None,
               ledger_type: str | None = None, account_type: str | None = None, account_id: int | None = None,
-              include_allocation_history: bool = False):
+              include_allocation_history: bool = False, granularity: HistoryGranularity = "month"):
     end = day or date.today()
     default_start = end.replace(day=1)
     for _ in range(5):
@@ -62,17 +64,19 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
     previous = valuation(db, ledgers, baseline_day, code, rates=Rates(db, baseline_day, as_of=True), **filters)
     ids = [ledger.id for ledger, _ in ledgers]
     finance_options = dict(account_id=account_id, account_type=account_type)
+    periods = list(report_periods(since, end, granularity))
+    history_rates = Rates.timeline(db, [period_end for _, period_end in periods[:-1]])
+    cash_flows = cash_flow_history(db, ids, periods, code, **finance_options)
     history = []
-    for period_start, period_end in months(since, end):
+    for (_, period_end), (income, expense) in zip(periods, cash_flows, strict=True):
         snapshot = report if period_end == end else valuation(
-            db, ledgers, period_end, code, rates=Rates(db, period_end, as_of=True), fallback_rates=report_rates, **filters,
+            db, ledgers, period_end, code, rates=next(history_rates), fallback_rates=report_rates, **filters,
         )
-        finance = finance_totals(db, ids, period_start, period_end, code, **finance_options)
         point = {
             "date": period_end,
             **historical_balances(snapshot, period_end),
-            "recorded_income": finance["recorded_income"],
-            "recorded_expense": finance["recorded_expense"],
+            "recorded_income": income,
+            "recorded_expense": expense,
             "ledgers": [{"id": row["id"], "name": row["name"], **historical_balances(row, period_end)}
                         for row in snapshot["ledgers"]],
         }
@@ -87,6 +91,7 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
         growth = (change / Decimal(before)).quantize(Decimal("0.0001")) if change is not None and Decimal(before) > 0 else None
     return {
         **report, **current_finance, "history": history, "allocations": asset_allocations(report),
+        "history_granularity": granularity,
         "change_from": baseline_day, "net_worth_change": decimal_text(change) if change is not None else None,
         "growth_rate": decimal_text(growth) if growth is not None else None,
         "estimated_expense": None, "unexplained_difference": None,

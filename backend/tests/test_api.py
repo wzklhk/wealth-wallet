@@ -721,6 +721,121 @@ def test_analytics_switches_currency_for_every_month(admin):
                for point in missing["history"])
 
 
+def test_report_granularity_uses_period_end_balances_and_respects_access(app, admin):
+    shared = ledger(admin)
+    private = ledger(admin, "Private")
+    savings = account(admin, shared, currency="USD")
+    other = account(admin, private)
+    start, end = date(2025, 2, 27), date(2025, 3, 4)
+    call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(savings, 100, start, currency="USD"),
+        snapshot(savings, 125, date(2025, 3, 3), currency="USD"),
+        snapshot(other, 100000, start),
+    ]})
+    quote(admin, "USD", "CNY", "7", start)
+    quote(admin, "CNY", "USD", "0.125", date(2025, 2, 28))
+    quote(admin, "USD", "CNY", "9", date(2025, 3, 3))
+    user(admin)
+    member(admin, shared, "VIEWER")
+    params = {"start": start, "day": end}
+
+    with TestClient(app, headers=HEADERS) as viewer:
+        sign_in(viewer, "member")
+        daily = call(viewer, "GET", "/dashboard", params={**params, "granularity": "day"}).json()
+        assert daily["history_granularity"] == "day"
+        assert [point["date"] for point in daily["history"]] == [
+            (start + timedelta(days=offset)).isoformat() for offset in range(6)
+        ]
+        assert [point["net_worth"] for point in daily["history"]] == [
+            "700.00", "800.00", "800.00", "800.00", "1125.00", "1125.00",
+        ]
+        assert all(point["account_count"] == 1 and not point["estimated"] for point in daily["history"])
+        weekly = call(viewer, "GET", "/analytics", params={
+            **params, "granularity": "week", "include_allocation_history": True,
+        }).json()
+        assert weekly["history_granularity"] == "week"
+        assert [(point["date"], point["net_worth"]) for point in weekly["history"]] == [
+            ("2025-03-02", "800.00"), ("2025-03-04", "1125.00"),
+        ]
+        assert weekly["history"][0]["allocations"]["ledger"] == [
+            {"name": "Family", "amount": "800.00", "share": "1.000000000000"},
+        ]
+        monthly = call(viewer, "GET", "/dashboard", params=params).json()
+        assert monthly["history_granularity"] == "month"
+        assert [point["date"] for point in monthly["history"]] == ["2025-02-28", "2025-03-04"]
+        call(viewer, "GET", "/analytics", params={**params, "granularity": "week", "ledger_id": private}, status=404)
+        call(viewer, "GET", "/dashboard", params={**params, "granularity": "hour"}, status=422)
+
+
+def test_yearly_history_uses_calendar_years_and_clips_the_selected_range(admin):
+    book = ledger(admin)
+    savings = account(admin, book)
+    call(admin, "POST", "/snapshots/batch", json={"items": [
+        snapshot(savings, 100, date(2023, 11, 4)),
+        snapshot(savings, 150, date(2023, 12, 31)),
+        snapshot(savings, 250, date(2024, 7, 10)),
+        snapshot(savings, 260, date(2024, 12, 31)),
+        snapshot(savings, 310, date(2025, 1, 4)),
+        snapshot(savings, 999, date(2025, 1, 16)),
+    ]})
+    for day, granularity, category, amount in [
+        ("2023-11-04", "TRANSACTION", "", "500"),
+        ("2023-12-01", "MONTHLY", "Salary", "10"),
+        ("2024-01-02", "TRANSACTION", "Gift", "20"),
+        ("2024-12-15", "TRANSACTION", "Salary", "35"),
+        ("2024-12-01", "MONTHLY", "Salary", "40"),
+        ("2025-01-12", "TRANSACTION", "Gift", "55"),
+    ]:
+        call(admin, "POST", "/financial-records", status=201, json={
+            "ledger_id": book, "record_date": day, "currency": "CNY", "amount": amount,
+            "granularity": granularity, "record_type": "INCOME", "category": category,
+        })
+    report = call(admin, "GET", "/analytics", params={
+        "start": "2023-11-05", "day": "2025-01-15", "granularity": "year", "include_allocation_history": True,
+    }).json()
+    assert report["history_granularity"] == "year"
+    assert [(point["date"], point["net_worth"], point["recorded_income"]) for point in report["history"]] == [
+        ("2023-12-31", "150.00", "10.00"), ("2024-12-31", "260.00", "60.00"), ("2025-01-15", "310.00", "55.00"),
+    ]
+    assert report["history"][1]["allocations"]["ledger"] == [
+        {"name": "Family", "amount": "260.00", "share": "1.000000000000"},
+    ]
+
+
+def test_cash_flow_granularity_counts_monthly_summaries_once(admin):
+    book = ledger(admin)
+    for day, granularity, kind, category, amount in [
+        ("2025-02-05", "TRANSACTION", "INCOME", "Gift", "10"),
+        ("2025-02-26", "TRANSACTION", "INCOME", "Salary", "50"),
+        ("2025-02-01", "MONTHLY", "INCOME", "Salary", "100"),
+        ("2025-02-27", "TRANSACTION", "EXPENSE", "", "20"),
+        ("2025-03-01", "TRANSACTION", "EXPENSE", "", "5"),
+        ("2025-03-03", "TRANSACTION", "INCOME", "Gift", "11"),
+    ]:
+        call(admin, "POST", "/financial-records", status=201, json={
+            "ledger_id": book, "record_date": day, "currency": "CNY", "amount": amount,
+            "granularity": granularity, "record_type": kind, "category": category,
+        })
+    params = {"start": "2025-02-01", "day": "2025-03-05"}
+
+    def activity(granularity, **overrides):
+        result = call(admin, "GET", "/analytics", params={**params, **overrides, "granularity": granularity}).json()
+        return {point["date"]: (point["recorded_income"], point["recorded_expense"])
+                for point in result["history"] if point["recorded_income"] is not None or point["recorded_expense"] is not None}
+
+    assert activity("day") == {
+        "2025-02-05": ("10.00", None), "2025-02-27": (None, "20.00"),
+        "2025-02-28": ("100.00", None), "2025-03-01": (None, "5.00"), "2025-03-03": ("11.00", None),
+    }
+    assert activity("week") == {
+        "2025-02-09": ("10.00", None), "2025-03-02": ("100.00", "25.00"), "2025-03-05": ("11.00", None),
+    }
+    assert activity("month") == {"2025-02-28": ("110.00", "20.00"), "2025-03-05": ("11.00", "5.00")}
+    assert activity("week", start="2025-02-22") == {
+        "2025-03-02": ("50.00", "25.00"), "2025-03-05": ("11.00", None),
+    }
+
+
 def test_allocation_history_uses_complete_positive_assets_and_respects_access(app, admin):
     shared = ledger(admin)
     private = ledger(admin, "Private")

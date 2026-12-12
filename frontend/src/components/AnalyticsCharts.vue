@@ -75,13 +75,13 @@ function move(index: number, offset: number) {
 <template>
   <section class="analytics-charts" aria-labelledby="analytics-charts-title">
     <header class="analytics-charts-heading">
-      <h2 id="analytics-charts-title">{{ t('analytics.customCharts') }}</h2>
       <div class="workspace-actions">
-        <GridLayoutPicker v-model="layout" :label="t('analytics.layout')" />
+        <h2 id="analytics-charts-title">{{ t('analytics.customCharts') }}</h2>
         <button ref="addButton" type="button" class="button primary compact" @click="edit()">
           <Plus :size="17" aria-hidden="true" />{{ t('analytics.addChart') }}
         </button>
       </div>
+      <GridLayoutPicker v-model="layout" :label="t('analytics.layout')" />
     </header>
     <div v-if="charts.length" class="layout-grid analytics-charts-grid" :data-columns="layout" :aria-busy="loading">
       <AnalyticsChart v-for="(chart, index) in charts" :key="chart.id" :settings="chart" :report="report"
@@ -136,7 +136,7 @@ function move(index: number, offset: number) {
 <style scoped>
 .analytics-charts { margin-bottom: 16px; }
 .analytics-charts-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .analytics-charts-grid { margin-top: 12px; }
 .chart-workspace-empty { min-height: 240px; margin-top: 12px; border-style: dashed; }
 .chart-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }

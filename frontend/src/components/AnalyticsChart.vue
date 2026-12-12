@@ -7,7 +7,7 @@ import type { GridComponentOption, LegendComponentOption, TooltipComponentOption
 import type { ComposeOption } from 'echarts/core'
 import { allocationDimensions, allocationHistory, indicatorLabels, isSnapshotChart, type ChartSettings } from '../analytics-charts'
 import { chartPalette } from '../chart-palette'
-import { formatDate, money, percentage } from '../format'
+import { formatDate, formatHistoryDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Report } from '../types'
@@ -43,6 +43,7 @@ const shareLabel = (value: string | null | undefined) => percentage(value, walle
 const allocation = computed(() => props.report?.allocations[dimension.value] || [])
 const slices = computed(() => allocation.value.filter(item => Number(item.amount) > 0))
 const history = computed(() => props.report?.history || [])
+const historyGranularity = computed(() => props.report?.history_granularity ?? 'month')
 const series = computed(() => {
   const points = history.value
   switch (metric.value) {
@@ -130,7 +131,7 @@ const option = computed<ChartOption>(() => {
     ...base, legend: { ...legend, selectedMode: !share.value }, tooltip: { ...tooltip, trigger: 'axis' },
     grid: { left: 12, right: 12, top: 15, bottom: showLegend ? 39 : 12, containLabel: true },
     xAxis: {
-      type: 'category', data: history.value.map(point => formatDate(point.date, wallet.language, true)),
+      type: 'category', data: history.value.map(point => formatHistoryDate(point.date, wallet.language, historyGranularity.value)),
       boundaryGap: type === 'bar',
       axisLabel: { color: text, hideOverlap: true,
         alignMinLabel: type === 'bar' ? 'center' : 'left', alignMaxLabel: type === 'bar' ? 'center' : 'right' },
@@ -152,7 +153,8 @@ const option = computed<ChartOption>(() => {
       <div>
         <h3>{{ title }}</h3>
         <p>{{ typeLabel }}<template v-if="metric === 'assets'"> · {{ dimensionLabel }}</template><template v-if="report"> ·
-          {{ snapshot ? formatDate(report.date, wallet.language) : t('dashboard.monthlyCurrency', { currency: report.currency }) }}</template></p>
+          {{ snapshot ? formatDate(report.date, wallet.language)
+            : t('analytics.historyCurrency', { currency: report.currency, granularity: t(`analytics.granularity_${historyGranularity}`) }) }}</template></p>
       </div>
       <div class="inline-actions chart-actions">
         <button v-if="canMoveEarlier || canMoveLater" type="button" class="icon-button" :disabled="!canMoveEarlier"

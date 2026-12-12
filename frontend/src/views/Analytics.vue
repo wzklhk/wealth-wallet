@@ -5,14 +5,17 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { BookmarkCheck, BookmarkPlus, ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
 import { isSnapshotChart, readChartWorkspace, type ChartWorkspace } from '../analytics-charts'
+import { analyticsQueryParams, analyticsRangeError, defaultAnalyticsRange, type AnalyticsQuery, type AnalyticsRange } from '../analytics-query'
 import {
-  analyticsPeriods, copyAnalyticsSetup, hasTemplateName, readAnalyticsTemplates, replaceAnalyticsTemplate, templateNameLimit,
-  type AnalyticsQuery, type AnalyticsTemplate,
+  copyAnalyticsSetup, hasTemplateName, readAnalyticsTemplates, replaceAnalyticsTemplate, templateNameLimit, type AnalyticsTemplate,
 } from '../analytics-templates'
 import { api, errorMessage } from '../api'
 import AnalyticsCharts from '../components/AnalyticsCharts.vue'
+import AnalyticsRangeFields from '../components/AnalyticsRangeFields.vue'
+import AnalyticsTemplateSidebar from '../components/AnalyticsTemplateSidebar.vue'
 import CurrencySelect from '../components/CurrencySelect.vue'
-import { formatDate, localDate } from '../format'
+import { confirm } from '../confirm'
+import { formatDate } from '../format'
 import { useWallet } from '../store'
 import type { Account, Report } from '../types'
 
@@ -21,7 +24,7 @@ const route = useRoute()
 const wallet = useWallet()
 const defaultCurrency = computed(() => wallet.user?.base_currency || 'CNY')
 function queryDefaults(): AnalyticsQuery {
-  return { day: localDate(), period: 6, start: '', ledgerIds: [], ledgerType: '',
+  return { ...defaultAnalyticsRange(), ledgerIds: [], ledgerType: '',
     accountId: undefined, accountType: '', currency: '' }
 }
 function routeId(value: unknown) {
@@ -36,6 +39,11 @@ function routeQuery(): AnalyticsQuery {
 
 const draft = ref(routeQuery())
 const applied = shallowRef<AnalyticsQuery>({ ...draft.value })
+const rangeFields = computed<AnalyticsRange>({
+  get: () => draft.value,
+  set: range => { draft.value = { ...draft.value, ...range } },
+})
+const queryValidation = computed(() => analyticsRangeError(draft.value))
 const expanded = ref(false)
 const report = shallowRef<Report>()
 const loading = ref(false)
@@ -45,6 +53,7 @@ const storageKey = computed(() => wallet.user ? `wealth-analytics-charts:${walle
 const templatesKey = computed(() => wallet.user ? `wealth-analytics-templates:${wallet.user.id}` : '')
 const workspace = shallowRef<ChartWorkspace>(readChartWorkspace(null))
 const templates = shallowRef<AnalyticsTemplate[]>([])
+const activeTemplateName = ref('')
 const templateDialogOpen = ref(false)
 const overwriteTemplate = ref(false)
 const templateName = ref('')
@@ -63,9 +72,7 @@ const allowedAccounts = computed(() => {
   return accounts.value.filter(account => allowedLedgers.has(account.ledger_id) && (!accountType || account.type === accountType))
 })
 const dateLabel = (date: string) => formatDate(date, wallet.language)
-const periodLabel = computed(() => applied.value.period === 'custom'
-  ? `${dateLabel(applied.value.start)} – ${dateLabel(applied.value.day)}`
-  : t('dashboard.months', { count: applied.value.period }))
+const periodLabel = computed(() => `${dateLabel(applied.value.start)} – ${dateLabel(applied.value.day)}`)
 const scopeLabel = computed(() => {
   const { accountId, accountType, ledgerIds, ledgerType } = applied.value
   const account = accounts.value.find(item => item.id === accountId)
@@ -82,22 +89,31 @@ watch(storageKey, key => {
 }, { immediate: true })
 watch(templatesKey, key => {
   templateDialogOpen.value = false
+  activeTemplateName.value = ''
   try { templates.value = key ? readAnalyticsTemplates(localStorage.getItem(key)) : [] }
   catch { templates.value = [] }
 }, { immediate: true })
 
 function saveWorkspace(next: ChartWorkspace) {
   workspace.value = next
+  activeTemplateName.value = ''
   try {
     if (storageKey.value) localStorage.setItem(storageKey.value, JSON.stringify(next))
   } catch { /* Settings remain available for the current visit. */ }
 }
 
-function applyQuery() {
-  const { ledgerIds, period, start, accountId } = draft.value
-  applied.value = { ...draft.value, ledgerIds: [...ledgerIds], start: period === 'custom' ? start : '',
+function querySnapshot(): AnalyticsQuery {
+  const { accountId, ledgerIds, period, recent } = draft.value
+  return { ...draft.value, ledgerIds: [...ledgerIds], recent: period === 'recent' ? recent : undefined,
     accountId: accountId || undefined }
+}
+
+function applyQuery() {
+  if (queryValidation.value) return false
+  applied.value = querySnapshot()
+  activeTemplateName.value = ''
   expanded.value = false
+  return true
 }
 
 function openTemplateDialog(overwrite: boolean) {
@@ -113,6 +129,12 @@ function saveTemplate() {
   const name = overwrite ? targetTemplate.value : templateName.value.trim()
   const key = templatesKey.value
   if (!key || !name || name.length > templateNameLimit) return
+  if (queryValidation.value) {
+    templateError.value = t(queryValidation.value.key, queryValidation.value.params)
+    expanded.value = true
+    return
+  }
+  const query = querySnapshot()
   try {
     const saved = readAnalyticsTemplates(localStorage.getItem(key))
     if (!overwrite && hasTemplateName(saved, name)) {
@@ -120,7 +142,7 @@ function saveTemplate() {
       templateError.value = t('analytics.templateNameTaken')
       return
     }
-    const snapshot = { name, ...copyAnalyticsSetup(applied.value, workspace.value) }
+    const snapshot = { name, ...copyAnalyticsSetup(query, workspace.value) }
     const next = overwrite ? replaceAnalyticsTemplate(saved, snapshot) : [...saved, snapshot]
     if (!next) {
       templates.value = saved
@@ -135,6 +157,9 @@ function saveTemplate() {
     return
   }
   templateDialogOpen.value = false
+  if (JSON.stringify(analyticsQueryParams(query)) === JSON.stringify(analyticsQueryParams(applied.value))) {
+    activeTemplateName.value = name
+  } else if (activeTemplateName.value === name) activeTemplateName.value = ''
   ElMessage.success(t(overwrite ? 'analytics.templateUpdated' : 'analytics.templateSaved'))
 }
 
@@ -143,9 +168,33 @@ function restoreTemplate(name: string) {
   if (!template) return
   const saved = copyAnalyticsSetup(template.query, template.workspace)
   draft.value = saved.query
-  applyQuery()
+  if (!applyQuery()) {
+    expanded.value = true
+    return
+  }
   saveWorkspace(saved.workspace)
+  activeTemplateName.value = name
   ElMessage.success(t('analytics.templateRestored'))
+}
+
+async function removeTemplate(name: string) {
+  const key = templatesKey.value
+  if (!key) return
+  try { await confirm(t('analytics.confirmDeleteTemplate', { name }), t('common.delete')) }
+  catch { return }
+  if (templatesKey.value !== key) return
+
+  try {
+    const saved = readAnalyticsTemplates(localStorage.getItem(key))
+    const next = saved.filter(template => template.name !== name)
+    if (next.length < saved.length) localStorage.setItem(key, JSON.stringify(next))
+    templates.value = next
+    if (activeTemplateName.value === name) activeTemplateName.value = ''
+    if (targetTemplate.value === name) targetTemplate.value = ''
+    ElMessage.success(t('analytics.templateDeleted'))
+  } catch {
+    ElMessage.error(t('analytics.templateDeleteFailed'))
+  }
 }
 
 function checkAccount() {
@@ -168,14 +217,9 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   loading.value = true
-  const [year, month] = query.day.split('-').map(Number)
-  const start = query.period === 'custom' ? query.start
-    : query.period === 6 ? undefined : localDate(new Date(year, month - query.period, 1))
   try {
     const { data } = await api.get<Report>('/analytics', { signal: controller.signal, params: {
-      day: query.day, start, currency: query.currency || undefined,
-      ledger_id: query.ledgerIds.length ? query.ledgerIds : undefined, account_id: query.accountId || undefined,
-      ledger_type: query.ledgerType || undefined, account_type: query.accountType || undefined,
+      ...analyticsQueryParams(query),
       include_allocation_history: includeHistory || undefined,
     } })
     if (!controller.signal.aborted) report.value = data
@@ -196,90 +240,82 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
 
 <template>
   <section>
-    <div class="page-heading">
-      <h1>{{ t('common.analytics') }}</h1>
-      <div class="template-actions">
-        <el-select class="template-picker" :model-value="undefined" :disabled="templates.length === 0"
-          :aria-label="t('analytics.selectTemplate')" :placeholder="t('analytics.selectTemplate')" filterable
-          @change="restoreTemplate">
-          <el-option v-for="template in templates" :key="template.name" :label="template.name" :value="template.name" />
-        </el-select>
-        <button type="button" class="button secondary" @click="openTemplateDialog(false)">
-          <BookmarkPlus :size="17" aria-hidden="true" />{{ t('analytics.saveAsTemplate') }}
-        </button>
-        <button type="button" class="button secondary" :disabled="templates.length === 0" @click="openTemplateDialog(true)">
-          <BookmarkCheck :size="17" aria-hidden="true" />{{ t('analytics.saveToTemplate') }}
-        </button>
-      </div>
-    </div>
-
-    <section class="panel analytics-query">
-      <button type="button" class="query-toggle" :aria-expanded="expanded" aria-controls="analytics-query-form"
-        @click="expanded = !expanded">
-        <SlidersHorizontal :size="17" aria-hidden="true" />
-        <strong>{{ t('analytics.queryConditions') }}</strong>
-        <span class="query-summary">
-          <span>{{ periodLabel }}</span>
-          <span v-if="applied.period !== 'custom'">{{ dateLabel(applied.day) }}</span>
-          <span>{{ scopeLabel }}</span>
-          <span>{{ applied.currency || report?.currency || defaultCurrency }}</span>
-        </span>
-        <ChevronDown :size="17" class="query-chevron" aria-hidden="true" />
-      </button>
-
-      <form v-show="expanded" id="analytics-query-form" class="data-form analytics-query-form" @submit.prevent="applyQuery">
-        <div class="query-fields">
-          <label>{{ t('dashboard.valuationDate') }}
-            <input v-model="draft.day" type="date" :max="localDate()" required />
-          </label>
-          <label>{{ t('dashboard.range') }}
-            <el-select v-model="draft.period" :aria-label="t('dashboard.range')">
-              <el-option v-for="count in analyticsPeriods" :key="count" :value="count" :label="t('dashboard.months', { count })" />
-              <el-option value="custom" :label="t('dashboard.custom')" />
-            </el-select>
-          </label>
-          <label v-if="draft.period === 'custom'">{{ t('dashboard.from') }}
-            <input v-model="draft.start" type="date" :max="draft.day" required />
-          </label>
-          <label>{{ t('common.ledgers') }}
-            <el-select v-model="draft.ledgerIds" multiple collapse-tags :placeholder="t('common.allLedgers')"
-              :aria-label="t('common.ledgers')" @change="checkAccount">
-              <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :value="ledger.id" :label="ledger.name" />
-            </el-select>
-          </label>
-          <label>{{ t('common.ledgerType') }}
-            <el-select v-model="draft.ledgerType" :empty-values="[null, undefined]" :aria-label="t('common.ledgerType')" @change="checkAccount">
-              <el-option value="" :label="t('dashboard.allLedgerTypes')" />
-              <el-option v-for="type in ledgerTypes" :key="type" :value="type" :label="type" />
-            </el-select>
-          </label>
-          <label>{{ t('common.accountType') }}
-            <el-select v-model="draft.accountType" :empty-values="[null, undefined]" :aria-label="t('common.accountType')" @change="checkAccount">
-              <el-option value="" :label="t('dashboard.allAccountTypes')" />
-              <el-option v-for="type in accountTypes" :key="type" :value="type" :label="type" />
-            </el-select>
-          </label>
-          <label>{{ t('common.account') }}
-            <el-select v-model="draft.accountId" clearable :placeholder="t('analytics.allAccounts')" :aria-label="t('common.account')">
-              <el-option v-for="account in allowedAccounts" :key="account.id" :value="account.id"
-                :label="account.name + ' · ' + (wallet.ledgers.find(ledger => ledger.id === account.ledger_id)?.name || '')" />
-            </el-select>
-          </label>
-          <label>{{ t('common.currency') }}
-            <CurrencySelect v-model="draft.currency" :label="t('common.currency')" :placeholder="t('analytics.defaultCurrency')" clearable />
-          </label>
+    <AnalyticsTemplateSidebar :templates="templates" :active-name="activeTemplateName"
+      @select="restoreTemplate" @remove="removeTemplate">
+      <header class="analytics-heading">
+        <h1>{{ activeTemplateName || t('common.analytics') }}</h1>
+        <div class="template-actions">
+          <el-select class="template-picker" size="default" :model-value="undefined" :disabled="templates.length === 0"
+            :aria-label="t('analytics.selectTemplate')" :placeholder="t('analytics.selectTemplate')" filterable
+            @change="restoreTemplate">
+            <el-option v-for="template in templates" :key="template.name" :label="template.name" :value="template.name" />
+          </el-select>
+          <button type="button" class="button secondary compact" @click="openTemplateDialog(false)">
+            <BookmarkPlus :size="16" aria-hidden="true" />{{ t('analytics.saveAsTemplate') }}
+          </button>
+          <button type="button" class="button secondary compact" :disabled="templates.length === 0" @click="openTemplateDialog(true)">
+            <BookmarkCheck :size="16" aria-hidden="true" />{{ t('analytics.saveToTemplate') }}
+          </button>
         </div>
-        <div class="query-actions">
-          <button type="button" class="button secondary compact" @click="draft = queryDefaults()">{{ t('analytics.resetQuery') }}</button>
-          <button type="submit" class="button primary compact">{{ t('analytics.applyQuery') }}</button>
-        </div>
-      </form>
-    </section>
+      </header>
 
-    <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <AnalyticsCharts :charts="workspace.charts" :layout="workspace.layout" :report="report" :loading="loading"
-      @update:charts="saveWorkspace({ ...workspace, charts: $event })"
-      @update:layout="saveWorkspace({ ...workspace, layout: $event })" />
+      <section class="panel analytics-query">
+        <button type="button" class="query-toggle" :aria-expanded="expanded" aria-controls="analytics-query-form"
+          @click="expanded = !expanded">
+          <SlidersHorizontal :size="17" aria-hidden="true" />
+          <strong>{{ t('analytics.queryConditions') }}</strong>
+          <span class="query-summary">
+            <span>{{ periodLabel }}</span>
+            <span>{{ t(`analytics.granularity_${applied.granularity}`) }}</span>
+            <span>{{ scopeLabel }}</span>
+            <span>{{ applied.currency || report?.currency || defaultCurrency }}</span>
+          </span>
+          <ChevronDown :size="17" class="query-chevron" aria-hidden="true" />
+        </button>
+
+        <form v-show="expanded" id="analytics-query-form" class="data-form analytics-query-form" @submit.prevent="applyQuery">
+          <AnalyticsRangeFields v-model="rangeFields" />
+          <div class="query-fields">
+            <label>{{ t('common.ledgers') }}
+              <el-select v-model="draft.ledgerIds" multiple collapse-tags :placeholder="t('common.allLedgers')"
+                :aria-label="t('common.ledgers')" @change="checkAccount">
+                <el-option v-for="ledger in wallet.ledgers" :key="ledger.id" :value="ledger.id" :label="ledger.name" />
+              </el-select>
+            </label>
+            <label>{{ t('common.ledgerType') }}
+              <el-select v-model="draft.ledgerType" :empty-values="[null, undefined]" :aria-label="t('common.ledgerType')" @change="checkAccount">
+                <el-option value="" :label="t('dashboard.allLedgerTypes')" />
+                <el-option v-for="type in ledgerTypes" :key="type" :value="type" :label="type" />
+              </el-select>
+            </label>
+            <label>{{ t('common.accountType') }}
+              <el-select v-model="draft.accountType" :empty-values="[null, undefined]" :aria-label="t('common.accountType')" @change="checkAccount">
+                <el-option value="" :label="t('dashboard.allAccountTypes')" />
+                <el-option v-for="type in accountTypes" :key="type" :value="type" :label="type" />
+              </el-select>
+            </label>
+            <label>{{ t('common.account') }}
+              <el-select v-model="draft.accountId" clearable :placeholder="t('analytics.allAccounts')" :aria-label="t('common.account')">
+                <el-option v-for="account in allowedAccounts" :key="account.id" :value="account.id"
+                  :label="account.name + ' · ' + (wallet.ledgers.find(ledger => ledger.id === account.ledger_id)?.name || '')" />
+              </el-select>
+            </label>
+            <label>{{ t('common.currency') }}
+              <CurrencySelect v-model="draft.currency" :label="t('common.currency')" :placeholder="t('analytics.defaultCurrency')" clearable />
+            </label>
+          </div>
+          <div class="query-actions">
+            <button type="button" class="button secondary compact" @click="draft = queryDefaults()">{{ t('analytics.resetQuery') }}</button>
+            <button type="submit" class="button primary compact" :disabled="!!queryValidation">{{ t('analytics.applyQuery') }}</button>
+          </div>
+        </form>
+      </section>
+
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <AnalyticsCharts :charts="workspace.charts" :layout="workspace.layout" :report="report" :loading="loading"
+        @update:charts="saveWorkspace({ ...workspace, charts: $event })"
+        @update:layout="saveWorkspace({ ...workspace, layout: $event })" />
+    </AnalyticsTemplateSidebar>
 
     <el-dialog v-model="templateDialogOpen"
       :title="t(overwriteTemplate ? 'analytics.saveToTemplate' : 'analytics.saveAsTemplate')" width="min(460px, 94vw)">
@@ -307,11 +343,14 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
 </template>
 
 <style scoped>
-.template-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.template-picker { width: min(210px, 100%); }
+.analytics-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px 16px; margin-bottom: 12px; }
+.analytics-heading h1 { font-size: clamp(18px, 2vw, 23px); letter-spacing: -.02em; }
+.template-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.template-picker { width: min(176px, 100%); }
+.analytics-query { margin-bottom: 12px; }
 .query-toggle {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: 100%; min-height: 54px;
-  padding: 11px 16px; border: 0; border-radius: inherit; background: transparent; color: var(--text); text-align: left;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: 100%; min-height: 44px;
+  padding: 8px 13px; border: 0; border-radius: inherit; background: transparent; color: var(--text); text-align: left;
 }
 .query-toggle > svg { color: var(--accent); }
 .query-toggle[aria-expanded="true"] .query-chevron { transform: rotate(180deg); }

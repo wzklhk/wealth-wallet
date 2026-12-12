@@ -1,3 +1,5 @@
+import type { HistoryGranularity } from './analytics-query'
+
 export function localDate(value = new Date()) {
   return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-')
 }
@@ -16,11 +18,18 @@ export function percentage(value: string | null | undefined, locale: string, hid
   return hide ? '••••' : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(Number(value))
 }
 
-export function formatDate(value: string | null | undefined, locale: string, monthOnly = false) {
+function formatCalendarDate(value: string | null | undefined, locale: string, options: Intl.DateTimeFormatOptions) {
   if (!value) return '—'
   // Date-only values from the API refer to calendar days, independent of the browser's time zone.
   const date = new Date(value.slice(0, 10) + 'T00:00:00Z')
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: 'UTC', year: 'numeric', month: 'short', day: monthOnly ? undefined : 'numeric',
-  }).format(date)
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(date)
+}
+
+export function formatDate(value: string | null | undefined, locale: string, monthOnly = false) {
+  return formatCalendarDate(value, locale, { year: 'numeric', month: 'short', day: monthOnly ? undefined : 'numeric' })
+}
+
+export function formatHistoryDate(value: string, locale: string, granularity: HistoryGranularity) {
+  return granularity === 'year' ? formatCalendarDate(value, locale, { year: 'numeric' })
+    : formatDate(value, locale, granularity === 'month')
 }

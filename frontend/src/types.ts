@@ -1,3 +1,5 @@
+import type { HistoryGranularity } from './analytics-query'
+
 export type Role = 'OWNER' | 'EDITOR' | 'VIEWER'
 export type Language = 'en' | 'zh-CN'
 export interface User {
@@ -48,6 +50,7 @@ export interface History extends HistoricalBalance {
 }
 export interface Report extends Totals {
   date: string; currency: string; history: History[]; ledgers: LedgerTotals[]; accounts: Position[]
+  history_granularity: HistoryGranularity
   allocations: Record<string, AssetAllocation[]>
   issues: Array<{account_id: number; account: string; currency: string | null; target_currency: string; date: string; issue: string}>
   missing_rates: Array<{record_id: number; currency: string; target_currency: string; date: string}>
