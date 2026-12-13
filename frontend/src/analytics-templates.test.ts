@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChartWorkspace } from './analytics-charts'
 import { dateRangeError, isRecentRange, recentDates, type AnalyticsQuery } from './analytics-query'
-import { copyAnalyticsSetup, readAnalyticsTemplates, replaceAnalyticsTemplate } from './analytics-templates'
+import { copyAnalyticsSetup, readAnalyticsTemplates, saveAnalyticsTemplate } from './analytics-templates'
 
 const query: AnalyticsQuery = {
   day: '2026-02-28', period: 'custom', start: '2025-08-01', granularity: 'month', ledgerIds: [6, 8],
@@ -45,15 +45,24 @@ describe('analytics templates', () => {
     expect(restored).not.toEqual(saved)
   })
 
-  it('overwrites only the selected template and preserves its position', () => {
+  it('creates the first template and saves a copy without changing the original', () => {
+    const original = { name: 'Monthly', ...copyAnalyticsSetup(query, workspace) }
+    const copy = { name: 'Annual', ...copyAnalyticsSetup({ ...query, granularity: 'year' }, workspace) }
+    expect(saveAnalyticsTemplate([], original, 'new')).toEqual({ templates: [original] })
+    expect(saveAnalyticsTemplate([original], copy, 'new')).toEqual({ templates: [original, copy] })
+    expect(saveAnalyticsTemplate([original], { ...copy, name: 'monthly' }, 'new'))
+      .toEqual({ error: 'analytics.templateNameTaken' })
+  })
+
+  it('updates only the current template and never recreates a deleted template', () => {
     const original = { name: 'Monthly', ...copyAnalyticsSetup(query, workspace) }
     const other = { name: 'Annual', ...copyAnalyticsSetup(query, workspace) }
     const updated = { name: original.name, ...copyAnalyticsSetup({ ...query, currency: 'EUR' }, { charts: [], layout: 1 }) }
     const saved = [original, other]
 
-    expect(replaceAnalyticsTemplate(saved, updated)).toEqual([updated, other])
+    expect(saveAnalyticsTemplate(saved, updated, 'current')).toEqual({ templates: [updated, other] })
     expect(saved).toEqual([original, other])
-    expect(replaceAnalyticsTemplate(saved, { ...updated, name: 'Missing' })).toBeUndefined()
+    expect(saveAnalyticsTemplate([other], updated, 'current')).toEqual({ error: 'analytics.templateUnavailable' })
   })
 
   it('skips invalid or duplicate templates without broadening an invalid saved scope', () => {

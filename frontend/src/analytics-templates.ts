@@ -56,14 +56,20 @@ export function readAnalyticsTemplates(raw: string | null): AnalyticsTemplate[] 
   } catch { return [] }
 }
 
-export function hasTemplateName(templates: AnalyticsTemplate[], name: string) {
+function hasTemplateName(templates: AnalyticsTemplate[], name: string) {
   return templates.some(template => template.name.toLowerCase() === name.toLowerCase())
 }
 
-export function replaceAnalyticsTemplate(templates: AnalyticsTemplate[], replacement: AnalyticsTemplate) {
-  const index = templates.findIndex(template => template.name === replacement.name)
-  if (index < 0) return undefined
+export function saveAnalyticsTemplate(
+  templates: AnalyticsTemplate[], snapshot: AnalyticsTemplate, mode: 'current' | 'new',
+): { templates: AnalyticsTemplate[] } | { error: 'analytics.templateNameTaken' | 'analytics.templateUnavailable' } {
+  if (mode === 'new') {
+    if (hasTemplateName(templates, snapshot.name)) return { error: 'analytics.templateNameTaken' }
+    return { templates: [...templates, snapshot] }
+  }
+  const index = templates.findIndex(template => template.name === snapshot.name)
+  if (index < 0) return { error: 'analytics.templateUnavailable' }
   const updated = [...templates]
-  updated[index] = replacement
-  return updated
+  updated[index] = snapshot
+  return { templates: updated }
 }
