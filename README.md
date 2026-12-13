@@ -4,26 +4,29 @@
 
 ## 启动
 
-安装 Python 3.11+ 和 Node.js 22+。首次安装依赖需要网络，使用本机 SQLite 时可以离线运行。
+安装 Node.js 22.13+（推荐 Node.js 24）及随附的 npm。前后端、数据库迁移和运维工具均使用 Node.js。首次安装依赖需要网络，使用本机 SQLite 时可以离线运行。
 
-应用支持 SQLite、MySQL 和 PostgreSQL。在 `.env` 的 `DATABASE_URL` 中选择数据库，首次配置可使用 `.env.example`。启动脚本会连接目标库并运行 Alembic 迁移。 [数据库连接配置](docs/DEPLOYMENT.md#数据库连接)
+应用支持 SQLite、MySQL 和 PostgreSQL。在 `.env` 的 `DATABASE_URL` 中选择数据库，首次配置可使用 `.env.example`。启动脚本会连接目标库并运行 Node.js 迁移，兼容原有的 `alembic_version` 版本记录。 [数据库连接配置](docs/DEPLOYMENT.md#数据库连接)
 
 SQLite 默认使用 SQLCipher 加密。首次创建加密库时，程序会将缺失的 `SQLITE_PASSWORD` 自动生成并写入 `.env`。如需使用明文 SQLite，在 `.env` 中设置 `SQLITE_ENCRYPTION=false`。已有加密库需要原口令。配置和格式转换步骤见 [部署与运维](docs/DEPLOYMENT.md#sqlite-加密与格式转换)。
 
 - Windows 下在项目根目录打开 PowerShell，运行 `.\run.ps1`。如果 PowerShell 的执行策略阻止了脚本运行，可用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` 单独启动一次。
 - 在 Linux 或 macOS 中运行 `bash run.sh`。
 
-两个脚本接受相同的命令，例如 `.\run.ps1 dev` 或 `bash run.sh dev`。
+也可直接在仓库根目录使用 `npm start` 构建并启动，或用 `npm run dev` 同时启动前后端开发服务。两个脚本接受相同的命令，例如 `.\run.ps1 dev` 或 `bash run.sh dev`。
 
 | 命令 | 行为 |
 | --- | --- |
-| 无参数或 `default` | 构建前端、执行数据库迁移并启动 FastAPI |
+| 无参数或 `default` | 构建前端、执行数据库迁移并启动 Fastify |
 | `build` | 仅构建前端，产物位于 `frontend/dist/` |
-| `start` | 使用已有前端产物，执行数据库迁移并启动 FastAPI |
-| `dev` | 执行数据库迁移并启动支持热重载的 FastAPI 和 Vite，从 [Vite](http://127.0.0.1:5173) 访问 |
+| `start` | 使用已有前端产物，执行数据库迁移并启动 Fastify |
+| `dev` | 执行数据库迁移并启动支持热重载的 Fastify 和 Vite，从 [Vite](http://127.0.0.1:5173) 访问 |
+| `test` | 运行后端 Node.js 测试和前端 Vitest 测试 |
+| `migrate` | 仅运行迁移 |
+| `demo` | 在已迁移的空库中显式生成演示数据，需设置 `DEMO_PASSWORD` |
 | `help` | 显示用法，也可使用 `-h` 或 `--help` |
 
-默认启动后，看到终端显示 `Uvicorn running on`，就可以打开 [财富钱包](http://127.0.0.1:8888) 登录。空数据库首次启动时会自动创建管理员 `admin`。如果没有预设 `ADMIN_PASSWORD`，在 `.env` 中查看自动生成的初始密码。系统管理员登录后可在「设置 → 账号管理」创建账号。创建账号和修改密码时都要输入两遍新密码，至少 8 个字符，无需满足特定字符组合。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
+默认启动后，看到终端显示 `Wealth Wallet listening at`，就可以打开 [财富钱包](http://127.0.0.1:8888) 登录。空数据库首次启动时会自动创建管理员 `admin`。如果没有预设 `ADMIN_PASSWORD`，在 `.env` 中查看自动生成的初始密码。系统管理员登录后可在「设置 → 账号管理」创建账号。创建账号和修改密码时都要输入两遍新密码，至少 8 个字符，无需满足特定字符组合。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
 
 在「账本」中新建或编辑账本时，可选择常用 Emoji，也可以输入或粘贴自选 Emoji。图标保存后会显示在账本卡片、财富总览和分析页面，选择「默认图标」即可恢复。
 
@@ -55,6 +58,6 @@ SQLite 默认使用 SQLCipher 加密。首次创建加密库时，程序会将�
 
 ## 开发验证
 
-在项目的 Python 环境中安装 `./backend[test]`，从 `backend/` 运行 `python -m pytest`。从 `frontend/` 运行 `npm test` 与 `npm run build`。初始迁移及后续迁移均使用 `python -m alembic -c backend/alembic.ini upgrade head` 从仓库根目录执行。
+从根目录运行 `npm test` 和 `npm run build`。也可以分别执行 `npm --prefix backend test`、`npm --prefix frontend test`。需要手动迁移时运行 `npm run migrate`。升级旧版前请先停服并备份数据库和原口令。
 
-如需试用样例，请将 `DATABASE_URL` 指向一份单独的空数据库，先执行迁移，再从 `backend/` 运行 `python -m app.demo` 并为演示账号设置密码。
+如需试用样例，将 `DATABASE_URL` 指向单独的空库，先运行 `npm run migrate`，再通过环境变量设置 8–128 个字符的 `DEMO_PASSWORD`，运行 `npm run demo`，最后用 `npm start` 启动并以 `demo` 登录。

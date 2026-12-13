@@ -388,7 +388,7 @@ export default {
     rate: "汇率",
     rateDescription: "每条汇率表示 1 单位基础币种可兑换的报价币种数量。",
     rateEquals: "1 {currency} 等于",
-    restoreInstructions: "恢复前请停止财富钱包。在 backend 目录使用项目的 Python 环境执行下面的命令。恢复工具会自动创建恢复前备份。",
+    restoreInstructions: "恢复前请停止财富钱包，在项目根目录执行下面的命令。恢复工具会自动创建恢复前备份。",
     saveImport: "确认导入",
     saveProfile: "保存资料",
     saveRate: "保存汇率",

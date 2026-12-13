@@ -386,7 +386,7 @@ export default {
     rate: "Rate",
     rateDescription: "A quote expresses 1 unit of the base currency in the quote currency.",
     rateEquals: "1 {currency} equals",
-    restoreInstructions: "Stop Wealth Wallet before restoring. From the backend directory with the project’s Python environment, run the command below. A pre-restore backup is created automatically.",
+    restoreInstructions: "Stop Wealth Wallet before restoring. Run the command below from the project root. A pre-restore backup is created automatically.",
     saveImport: "Save import",
     saveProfile: "Save profile",
     saveRate: "Save rate",

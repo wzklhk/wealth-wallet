@@ -1,6 +1,6 @@
 # Wealth Wallet 开发规范
 
-- 保持 Vue / FastAPI 模块化单体及七张核心业务表。通过 Alembic 维护迁移。
+- 保持 Vue / Node.js Fastify 模块化单体及七张核心业务表。通过 backend/src/migrate.js 维护迁移，兼容原 alembic_version 版本号。
 - 在 API 边界校验身份及账本权限。写操作采用事务，测试跨用户、角色及批量失败行为。
 - 用整数最小货币单位存储金额，用 Decimal 计算。明确区分缺失、沿用及实录余额。
 - 变更数据处理逻辑时更新测试和相应文档。样例数据只由显式 Demo 命令生成。

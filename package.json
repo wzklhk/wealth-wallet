@@ -1,0 +1,15 @@
+{
+  "name": "wealth-wallet",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node scripts/run.mjs",
+    "dev": "node scripts/run.mjs dev",
+    "build": "node scripts/run.mjs build",
+    "test": "node scripts/run.mjs test",
+    "migrate": "node scripts/run.mjs migrate",
+    "demo": "node scripts/run.mjs demo"
+  }
+}

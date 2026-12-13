@@ -214,7 +214,7 @@ function exportFile(format: string) {
     <div v-else class="data-form panel-form">
       <button class="button primary form-submit" :disabled="busy" @click="run(() => download('/backups','wealth-wallet.sqlite3'))"><Download :size="17" />{{ t('settings.createAndDownloadBackup') }}</button>
       <p>{{ t('settings.restoreInstructions') }}</p>
-      <code>python -m app.maintenance restore FILE --confirm</code>
+      <code>node backend/src/cli.js restore FILE --confirm</code>
     </div>
   </article>
 

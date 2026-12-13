@@ -1,6 +1,8 @@
 # 架构
 
-Vue 3、Vite、TypeScript、Vue I18n、Element Plus、Pinia、Vue Router、Axios 和 ECharts 构成浏览器界面。FastAPI 路由位于 `backend/app/api/`，统一使用 `/api` 前缀。后端通过 SQLAlchemy 访问 SQLite、MySQL 或 PostgreSQL，使用 Alembic 迁移，使用 openpyxl 读写工作簿。FastAPI 可以同源托管前端构建产物。
+Vue 3、Vite、TypeScript、Vue I18n、Element Plus、Pinia、Vue Router、Axios 和 ECharts 构成浏览器界面。Node.js 后端位于 `backend/src/`。`app.js` 注册 Fastify 路由、Zod 校验、会话和事务，使用 `/api` 前缀，并同源托管前端。Knex 通过 better-sqlite3-multiple-ciphers、mysql2 和 pg 连接数据库，`migrate.js` 负责升级。工作簿使用 ExcelJS，CSV 使用 csv-parse。
+
+`auth.js` 管理会话与账号，`access.js` 集中检查授权。`catalog.js`、`snapshots.js`、`entries.js` 和 `reports.js` 分别处理目录、快照、汇率与财务记录、报表。导入使用同一套业务写入逻辑，每行使用保存点，预览或任一行出错时回滚外层事务。
 
 界面文案维护在 `frontend/src/locales/`，页面通过 Vue I18n 的 `t()` 按键引用，新增文案时同步更新中英文语言包。登录后的语言来自用户资料，登录前优先使用浏览器保存的偏好，其次使用服务端的 `DEFAULT_LANGUAGE`。同一语言设置用于 Element Plus、图表、日期和金额展示。`frontend/src/api-errors.ts` 负责翻译界面可识别的 API 错误，保留 API 和导入导出文件的原有格式。
 
@@ -32,7 +34,7 @@ Vue 3、Vite、TypeScript、Vue I18n、Element Plus、Pinia、Vue Router、Axios
 
 切换统计币种时，趋势图会按各期期末重新折算。当期缺少可用的折算路径时，使用截至所选统计日的最近有效报价估算，并通过总计和各账本的 `estimated` 字段标记。净值变化使用截至对应日期的完整估值。财富总览只汇总可折算的余额，悬停信息显示估值覆盖和估算状态。财务分析的不完整合计显示为空。
 
-快照批量登记和预览 API 都要求每笔提供 `currency`。应用内的币种选择和筛选共用 `/api/currencies/names` 提供的下拉列表，可按代码或当前语言的币种名称搜索。该接口只返回 Babel 的本地参考数据及后端补充的名称。`/api/currencies` 提供仅含代码的列表。
+快照批量登记和预览 API 都要求每笔提供 `currency`。应用内的币种选择和筛选共用 `/api/currencies/names` 提供的下拉列表，可按代码或当前语言的币种名称搜索。该接口只返回 本地币种表与 Node.js Intl.DisplayNames 提供的名称。币种精度沿用旧版数据，见 `currencies.json`，金额和汇率计算使用 decimal.js，按半偶舍入。`/api/currencies` 提供仅含代码的列表。
 
 新建账户时，省略 `currency` 会采用账本统计币种。编辑账户时，省略该字段会沿用当前账户币种。单笔和批量登记默认使用账户币种，编辑已有快照时加载该笔实录币种。历史报表始终按实际快照的币种计算。通过页面修改或删除快照时需要确认。删除后估值沿用最近的有效快照，统计日及以前没有快照时按 0 计入。批量登记预览计算同币种的原币差额，无更早快照时从 0 计算。逐笔财务记录使用自身币种，关联的账户须属于同一账本。
 

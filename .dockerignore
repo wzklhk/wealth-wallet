@@ -4,6 +4,9 @@
 .env.*
 **/node_modules
 **/dist
+backend/build
+**/*.db*
+**/*.sqlite*
 **/__pycache__
 **/.pytest_cache
 **/*.egg-info
