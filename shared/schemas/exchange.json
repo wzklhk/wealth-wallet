@@ -1,0 +1,30 @@
+{
+  "format": "Wealth Wallet XLSX",
+  "subject": "Wealth Wallet v1",
+  "version": 1,
+  "legacyUntagged": true,
+  "requiredKeys": {
+    "Ledgers": [
+      "ledger_key"
+    ],
+    "Accounts": [
+      "account_key",
+      "ledger_key"
+    ],
+    "Account Snapshots": [
+      "account_key",
+      "snapshot_date"
+    ],
+    "Financial Records": [
+      "ledger_key"
+    ],
+    "Exchange Rates": [
+      "base_currency",
+      "quote_currency",
+      "rate_date"
+    ]
+  },
+  "amount": "major-unit decimal text",
+  "date": "YYYY-MM-DD",
+  "encryptedEnvelope": "WWX"
+}

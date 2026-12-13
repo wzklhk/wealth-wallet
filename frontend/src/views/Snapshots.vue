@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { ArrowLeft, CalendarClock, Save } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import SnapshotHistory from '../components/SnapshotHistory.vue'
 import { formatDate, localDate, money } from '../format'
@@ -45,6 +46,17 @@ const valid = computed(() => changed.value.every(row => /^-?\d+(?:\.\d+)?$/.test
 const items = computed(() => changed.value.map(row => ({
   account_id:row.id,snapshot_date:day.value,...field(row),
 })))
+if (wallet.capabilities.files) {
+  watch(items, rows => { wallet.pendingBalances = rows.length > 0 })
+  onBeforeUnmount(() => { wallet.pendingBalances = false })
+  async function leaveBatch() {
+    if (!wallet.pendingBalances) return
+    try { await confirm(t('excel.leaveBatch')) } catch { return false }
+    for (const id of Object.keys(edits)) delete edits[id]
+  }
+  onBeforeRouteLeave(leaveBatch)
+  onBeforeRouteUpdate(leaveBatch)
+}
 let previewId = 0
 let draftId = 0
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -59,7 +71,7 @@ async function load() {
   draftLoading.value = Boolean(day.value)
   if (!day.value) return
   try {
-    const result = await api.get<Draft[]>('/snapshots/draft',{params:{day:day.value}})
+    const result = await service.draft<Draft[]>({params:{day:day.value}})
     if (id === draftId) draft.value = result.data
   } catch (err) {
     if (id === draftId) { draftFailed.value = true; error.value = errorMessage(err) }
@@ -77,7 +89,7 @@ watch([items,valid],() => {
   if (!items.value.length || !valid.value) return
   timer = setTimeout(async () => {
     try {
-      const result = await api.post('/snapshots/preview',{items:items.value})
+      const result = await service.preview({items:items.value})
       if (id === previewId) {
         previews.value = result.data.ledgers
         changes.value = Object.fromEntries(result.data.changes.map((row: {id:number; change:string | null}) => [row.id,row.change]))
@@ -96,10 +108,10 @@ async function save() {
   }
   busy.value = true; error.value = ''
   try {
-    await api.post('/snapshots/batch',{items:payload,confirm_changes:replacing})
+    await service.batch({items:payload,confirm_changes:replacing})
     for (const row of payload) delete edits[row.snapshot_date + ':' + row.account_id]
     await load()
-    ElMessage.success(t('snapshots.balancesSaved'))
+    ElMessage.success(t(wallet.capabilities.files ? 'excel.applied' : 'snapshots.balancesSaved'))
   } catch (err) { error.value = errorMessage(err) }
   finally { busy.value = false }
 }
@@ -123,7 +135,7 @@ function nextInput(event: KeyboardEvent) {
       </div>
     </div>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <div class="filter-bar"><label class="filter-label filter-control">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy" /></label><span class="muted">{{ t('snapshots.entryHint') }}</span></div>
+    <div class="filter-bar"><label class="filter-label filter-control">{{ t('snapshots.snapshotDate') }}<input v-model="day" type="date" :max="localDate()" :disabled="busy || wallet.pendingBalances" /></label><span class="muted">{{ t(wallet.pendingBalances ? 'excel.pending' : 'snapshots.entryHint') }}</span></div>
     <p v-if="!valid" class="notice error">{{ t('snapshots.invalidBalance') }}</p>
     <p v-if="previewError" class="notice warning">{{ previewError }}</p>
     <button v-if="draftFailed" class="button secondary" @click="load">{{ t('common.retry') }}</button>

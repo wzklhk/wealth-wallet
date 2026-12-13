@@ -1,0 +1,56 @@
+# 回归结果
+
+测试日期为 2026-12-13 至 14 日。环境为 Windows、Node.js 24.11.1、Python 3.12、Playwright 1.66.0。测试使用隔离临时目录、独立数据库、随机凭据和合成账本，不依赖现有个人账本。
+
+## 实测结果
+
+| 场景 | 结果与范围 |
+| --- | --- |
+| Vue | vue-tsc 类型检查、服务版和两种离线版构建成功。Vitest 10 个文件 54 项通过，包括错误口令、密文篡改、未来版本及事务失败 |
+| 配置 | 3 项通过，覆盖旧开关、显式选择、离线忽略无效数据库参数和配置错误 |
+| Python + SQLite | 56 项通过，1 项仅针对数据库服务器的备份用例跳过。FastAPI 测试客户端有 httpx 弃用提示 |
+| Node + SQLite | TypeScript 检查通过，18 项通过，含精度、权限、迁移、加密转换、恢复和事务 |
+| MySQL 8.0.31 | 独立临时实例，Python 57 项通过，Node API 10 项通过，Node → Python → Node 读写同一库通过 |
+| PostgreSQL 19.0 | 独立临时实例，Python 57 项通过，Node API 10 项通过，Python → Node → Python 读写同一库通过 |
+| SQLite 往返 | SQLCipher 4 兼容库 Python → Node → Python，明文库 Node → Python → Node。切换后仍可登录、查询及更新。6 次启动均检查前端代理、后端健康、接口集合和退出后端口释放 |
+| HTTP 契约 | 40 条路径、56 个方法与路径组合。自动比较两端的操作集合，实发请求覆盖登录、401、422、404、账本 CRUD、账户、快照、分页、净值和文件交换。没有逐个穷举所有端点参数组合 |
+| 服务器浏览器 | Chrome 经独立前端服务登录 FastAPI 和 Fastify，新增、编辑账本，刷新后读取并删除，均通过 |
+| 跨模式交换 | 两个后端均导入 Chrome 离线导出的 Excel，并核对负余额。三款浏览器都导入两个后端的 Excel，核对快照金额 |
+| 产物检查 | 单个 HTML，无外链脚本及样式，未发现构建时传入的测试口令和测试私有变量值。Vite 提示第三方 Zod 注释及服务版大分包，构建成功 |
+
+数据库服务器完整套件与往返测试分阶段执行。后续补充的 OpenAPI 必填字段断言在 SQLite 上复跑。Python 的服务器专用备份用例已在 MySQL 和 PostgreSQL 实际运行。
+
+原仓库沿用 VITE_EXCEL_MODE=true，在 PATH 中找不到 python、python3 或 py 的环境使用已安装的前端依赖完成离线构建，脚本正常退出。
+
+## 浏览器离线验证
+
+| 浏览器 | 文件 | IndexedDB |
+| --- | --- | --- |
+| Chrome 161.0.8212.0 | 通过 | 通过 |
+| Edge 159.0.4402.55 | 通过 | 通过 |
+| Firefox 162.0（Playwright 版） | 通过 | 通过 |
+
+用独立浏览器上下文断网，通过真实 file URL 加载页面。文件版先复制到含中文和空格的临时路径，IndexedDB 版使用另一个含中文和空格的目录。逐页访问总览、账本、账户、快照、收支、分析和设置。创建并编辑账本、新建账户、登记负余额、删除快照。文件版测试 Blob 下载副本、加密备份、刷新回到选择页、错误口令拒绝、正确口令恢复和重新加载。IndexedDB 测试刷新后保留、删除后刷新不再出现及清空。未捕获页面异常、Console error 或 HTTP(S) 请求。
+
+## 复测入口
+
+1. 在根 .env 依次设置三种模式并运行 `.\run.ps1 test`。服务前端至少执行一次 `.\run.ps1 build`。Node 类型检查用 `npm --prefix backend/node run build`。
+2. 分别把两种离线配置构建到不同目录，例如 dist/standalone、dist/indexeddb。测试脚本使用独立的 Playwright 开发依赖，运行时不需要它。若尚未安装，可运行 `npm install --prefix scripts --no-save --package-lock=false playwright@1.66.0` 并用 `node scripts/node_modules/playwright/cli.js install firefox` 准备 Firefox。使用已安装的 Chrome 和 Edge。
+3. 创建一个空的测试交换目录，以下示例使用 work-exchange。脚本会在其中写入测试工作簿，不要使用真实财务数据目录。
+
+```text
+node scripts/browser-test.mjs dist/standalone/index.html dist/indexeddb/index.html work-exchange
+node scripts/contract-test.mjs work-exchange
+node scripts/browser-test.mjs dist/standalone/index.html dist/indexeddb/index.html work-exchange
+node scripts/server-browser-test.mjs
+```
+
+首次浏览器测试写出 standalone.xlsx，契约测试导入并产生 python.xlsx 与 node.xlsx，第二次浏览器测试读取两份服务器文件。远程数据库套件配置见 DATABASE.md。跨后端数据库服务器往返使用本次单独搭建的临时实例，仓库内 contract-test 默认只使用临时 SQLite。
+
+## 未验证和限制
+
+- 未在原生 Linux、macOS、Docker、真实 HTTPS 反代、无 Python / Node 的独立电脑上运行。浏览器离线测试在构建进程退出后进行，自动化本身使用 Node。未手动按 Ctrl+C，测试通过父进程断开触发相同的停止流程。
+- 未自动操作系统文件选择器或以原生权限覆盖用户文件。自动化使用文件输入和下载降级，句柄复用、取消、权限撤销和写入失败由单元测试覆盖。
+- 未逐项验证各浏览器中的全部高级图表、辅助功能、联网参考汇率、历史大库和并发压力。未用生产密钥、生产库或异构历史 SQLCipher 参数测试。
+- 旧版 Node 业务代码保留 JavaScript，入口、权限和时间规范使用 TypeScript。OpenAPI 中动态报表只约束核心字段。校验错误的文字及部分类型标签由各端校验器生成。
+- 文件格式只交换五张业务表。登录权限、归档及修订历史、模板、报表和工作簿样式不随文件完整迁移。IndexedDB 为明文，请定期导出加密备份。

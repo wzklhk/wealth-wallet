@@ -1,32 +1,52 @@
 # 财富钱包（Wealth Wallet）
 
-以余额快照为核心的本地财富管理系统。按账本跟踪资产、负债和历史净值，支持家庭共享账本与多个币种。
+同一套 Vue 页面可连接 FastAPI 或 Fastify，也可直接在浏览器中离线使用。账本以余额快照为核心，支持多币种、资产负债、历史净值与收支分析。
 
-## 启动
+## 快速启动
 
-安装 Node.js 22.13+（推荐 Node.js 24）及随附的 npm。前后端、数据库迁移和运维工具均使用 Node.js。首次安装依赖需要网络，使用本机 SQLite 时可以离线运行。
+在项目根目录修改 `.env`。首次安装可参考 [.env.example](.env.example)，升级时只合并需要的键，保留已有数据库地址和密码。Windows 运行 `.\run.ps1`，Linux 或 macOS 运行 `bash run.sh`。无需额外的模式参数。
 
-应用支持 SQLite、MySQL 和 PostgreSQL。在 `.env` 的 `DATABASE_URL` 中选择数据库，首次配置可使用 `.env.example`。启动脚本会连接目标库并运行 Node.js 迁移，兼容原有的 `alembic_version` 版本记录。 [数据库连接配置](docs/DEPLOYMENT.md#数据库连接)
+| 示例 | APP_MODE | BACKEND_TYPE | 使用方法 |
+| --- | --- | --- | --- |
+| [Python](docs/examples/python.env) | server | python | 浏览器访问 http://127.0.0.1:8888 |
+| [Node.js](docs/examples/node.env) | server | node | 使用同一前端地址 |
+| [离线](docs/examples/standalone.env) | standalone | 忽略 | 双击 dist/standalone/index.html |
 
-SQLite 默认使用 SQLCipher 加密。首次创建加密库时，程序会将缺失的 `SQLITE_PASSWORD` 自动生成并写入 `.env`。如需使用明文 SQLite，在 `.env` 中设置 `SQLITE_ENCRYPTION=false`。已有加密库需要原口令。配置和格式转换步骤见 [部署与运维](docs/DEPLOYMENT.md#sqlite-加密与格式转换)。
+从源码构建使用 Node.js 22.13+ 和 npm，建议 Node 24。只有 Python 服务需要 Python 3.11+ 和 venv。首次准备依赖需要网络。默认服务后端为 Python，API 地址为 http://127.0.0.1:8000/api，接口文档位于后端 /docs。前端独立监听，代理 /api。运行期间保持终端开启，按 Ctrl+C 停止。
 
-- Windows 下在项目根目录打开 PowerShell，运行 `.\run.ps1`。如果 PowerShell 的执行策略阻止了脚本运行，可用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` 单独启动一次。
-- 在 Linux 或 macOS 中运行 `bash run.sh`。
+空库首次启动生成管理员 admin。可预设 ADMIN_PASSWORD，未设置时到根 .env 查看生成值。默认 SQLite 使用 SQLCipher，请另行备份 SQLITE_PASSWORD 和数据库。切换后端前先停服并备份，保留原连接与密码，仅改 BACKEND_TYPE。支持 MySQL 和 PostgreSQL。
 
-也可直接在仓库根目录使用 `npm start` 构建并启动，或用 `npm run dev` 同时启动前后端开发服务。两个脚本接受相同的命令，例如 `.\run.ps1 dev` 或 `bash run.sh dev`。
+## 离线使用
 
-| 命令 | 行为 |
-| --- | --- |
-| 无参数或 `default` | 构建前端、执行数据库迁移并启动 Fastify |
-| `build` | 仅构建前端，产物位于 `frontend/dist/` |
-| `start` | 使用已有前端产物，执行数据库迁移并启动 Fastify |
-| `dev` | 执行数据库迁移并启动支持热重载的 Fastify 和 Vite，从 [Vite](http://127.0.0.1:5173) 访问 |
-| `test` | 运行后端 Node.js 测试和前端 Vitest 测试 |
-| `migrate` | 仅运行迁移 |
-| `demo` | 在已迁移的空库中显式生成演示数据，需设置 `DEMO_PASSWORD` |
-| `help` | 显示用法，也可使用 `-h` 或 `--help` |
+默认 STANDALONE_STORAGE=file，打开 .xlsx、.wwx 或新建钱包。先保存表单，再保存文件。下载副本后请核对下载记录。Excel 为明文，使用「加密备份」生成带口令的 .wwx。STANDALONE_STORAGE=indexeddb 会在本浏览器自动保存，仍需定期导出。离线构建完成后终端可关闭，单个 HTML 可复制到其他计算机。详见[离线指南](docs/STANDALONE.md)。
 
-默认启动后，看到终端显示 `Wealth Wallet listening at`，就可以打开 [财富钱包](http://127.0.0.1:8888) 登录。空数据库首次启动时会自动创建管理员 `admin`。如果没有预设 `ADMIN_PASSWORD`，在 `.env` 中查看自动生成的初始密码。系统管理员登录后可在「设置 → 账号管理」创建账号。创建账号和修改密码时都要输入两遍新密码，至少 8 个字符，无需满足特定字符组合。使用期间保持终端窗口打开，按 `Ctrl+C` 停止服务。
+## 目录与命令
+
+```text
+frontend/src/           views、components、store、services、repositories、config、excel
+backend/python/         app、migrations、tests、pyproject.toml
+backend/node/           src、tests、package.json、tsconfig.json
+shared/                 contracts、schemas、domain
+scripts/                run.mjs、契约和浏览器测试
+docs/                   部署、迁移、接口、架构和回归说明
+dist/                   server 和 standalone（自动生成）
+data/、backups/         默认数据库和备份（按需生成）
+.env、run.ps1、run.sh   统一配置与启动入口
+```
+
+| 辅助命令 | 服务模式 | 离线模式 |
+| --- | --- | --- |
+| default 或无参数 | 检查端口和依赖、迁移、构建并运行 | 构建、检查、退出 |
+| build | 只构建生产前端 | 同上 |
+| start | 使用已有生产构建 | 同上 |
+| dev | 启动 API 与 Vite 前端热更新 | 同上 |
+| test | 所选后端与前端测试 | 仅前端测试 |
+| migrate / demo | 升级数据库 / 对已迁移空库显式生成示例 | 拒绝数据库操作 |
+| help | 显示命令 | 显示命令 |
+
+例如 `.\run.ps1 test` 或 `bash run.sh build`。另见[架构与差异表](docs/ARCHITECTURE.md)、[部署](docs/DEPLOYMENT.md)、[数据库](docs/DATABASE.md)、[迁移](docs/MIGRATION.md)、[API](docs/API_CONTRACT.md) 和[验证](docs/TESTING.md)。
+
+## 使用说明
 
 在「账本」中新建或编辑账本时，可选择常用 Emoji，也可以输入或粘贴自选 Emoji。图标保存后会显示在账本卡片、财富总览和分析页面，选择「默认图标」即可恢复。
 
@@ -54,10 +74,8 @@ SQLite 默认使用 SQLCipher 加密。首次创建加密库时，程序会将�
 
 界面支持简体中文和英文。登录页右上角的语言下拉框会记住浏览器的选择。登录后在页面右上角选择语言会保存到当前账户，也可在「设置 → 个人资料」中修改。
 
-详见 [部署与运维](docs/DEPLOYMENT.md)、[架构](docs/ARCHITECTURE.md) 和 [数据库](docs/DATABASE.md)。接口文档位于本机 `/docs`。
-
 ## 开发验证
 
-从根目录运行 `npm test` 和 `npm run build`。也可以分别执行 `npm --prefix backend test`、`npm --prefix frontend test`。需要手动迁移时运行 `npm run migrate`。升级旧版前请先停服并备份数据库和原口令。
+从根目录运行 `.\run.ps1 test` 和 `.\run.ps1 build`。在 Linux 或 macOS 中将 `.\run.ps1` 替换为 `bash run.sh`。需要手动迁移时运行 `.\run.ps1 migrate`。升级旧版前请先停服并备份数据库和原口令。
 
-如需试用样例，将 `DATABASE_URL` 指向单独的空库，先运行 `npm run migrate`，再通过环境变量设置 8–128 个字符的 `DEMO_PASSWORD`，运行 `npm run demo`，最后用 `npm start` 启动并以 `demo` 登录。
+如需试用样例，在数据库模式下将 `DATABASE_URL` 指向单独的空库，先运行 `.\run.ps1 migrate`，再通过环境变量设置 8–128 个字符的 `DEMO_PASSWORD`，运行 `.\run.ps1 demo`，最后用 `.\run.ps1` 启动并以 `demo` 登录。

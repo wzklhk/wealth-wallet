@@ -4,7 +4,8 @@ import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ArrowDownUp, DatabaseBackup, Download, FolderOpen, Pencil, Plus, Upload } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
-import { api, download, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import AccountProfile from '../components/AccountProfile.vue'
 import UserManagement from '../components/UserManagement.vue'
@@ -20,7 +21,7 @@ interface ImportResult {
 }
 const { t } = useI18n()
 const wallet = useWallet()
-const tab = ref('accounts')
+const tab = ref(wallet.capabilities.files ? 'rates' : 'accounts')
 const accountTab = ref<'profile' | 'users'>('profile')
 const tabs = computed(() => [
   ['accounts',t('settings.users')],['rates',t('settings.exchangeRates')],
@@ -57,19 +58,19 @@ async function run(action: () => Promise<void>) {
   finally { busy.value = false }
 }
 async function loadRates() {
-  rates.value = (await api.get<Rate[]>('/exchange-rates',{params:{day:rateDay.value || undefined,
+  rates.value = (await service.rates<Rate[]>({params:{day:rateDay.value || undefined,
     currency:rateCurrency.value || undefined,offset:rateOffset.value,limit:rateLimit}})).data
 }
 watch(tab,value => {
   error.value = undefined
   if (value === 'rates') run(loadRates)
-})
+}, { immediate: true })
 watch([rateDay,rateCurrency],() => { if (rateOffset.value) rateOffset.value = 0; else run(loadRates) })
 watch(rateOffset,() => run(loadRates))
 function openRate(row?: Rate) {
   rateFormVersion += 1
   error.value = undefined; correction.value = row
-  Object.assign(rate,{base_currency:row?.base_currency || 'USD',quote_currency:row?.quote_currency || wallet.user!.base_currency,
+  Object.assign(rate,{base_currency:row?.base_currency || 'USD',quote_currency:row?.quote_currency || wallet.baseCurrency,
     rate:row?.rate || '',rate_date:row?.rate_date || localDate(),source:row?.source || ''})
   rateDialog.value = true
 }
@@ -87,7 +88,7 @@ async function fetchRate() {
   fetchingRate.value = true
   error.value = undefined
   try {
-    const { data } = await api.get<Pick<Rate, 'rate' | 'rate_date' | 'source'>>('/exchange-rates/quote', {
+    const { data } = await service.quote<Pick<Rate, 'rate' | 'rate_date' | 'source'>>({
       params: { base_currency, quote_currency, day: rate_date },
     })
     if (!rateDialog.value || version !== rateFormVersion) return
@@ -104,11 +105,11 @@ async function fetchRate() {
 async function saveRate() {
   if (rateBusy.value) return
   if (correction.value) {
-    try { await confirm(t('settings.confirmRateCorrection')) }
+    try { await confirm(t(wallet.capabilities.files ? 'excel.correct' : 'settings.confirmRateCorrection')) }
     catch { return }
   }
   await run(async () => {
-    await api.post('/exchange-rates',{...rate,correct_id:correction.value?.id,confirm_history_change:!!correction.value})
+    await service.addRate({...rate,correct_id:correction.value?.id,confirm_history_change:!!correction.value})
     rateDialog.value = false; await loadRates()
   })
 }
@@ -121,8 +122,7 @@ function selectFile(event: Event) {
   invalidate()
 }
 function downloadTemplate() {
-  const target = importLedgerId.value ? `?ledger_id=${importLedgerId.value}` : ''
-  return run(() => download(`/imports/template${target}`,'wealth-wallet-template.xlsx'))
+  return run(() => service.template(importLedgerId.value))
 }
 function importFile(preview: boolean) {
   if (!file.value) return
@@ -130,7 +130,7 @@ function importFile(preview: boolean) {
   form.set('file',file.value); form.set('preview',String(preview)); form.set('mapping',mapping.value)
   if (importLedgerId.value) form.set('ledger_id',String(importLedgerId.value))
   return run(async () => {
-    result.value = (await api.post<ImportResult>('/imports',form)).data
+    result.value = (await service.importFile<ImportResult>(form)).data
     if (result.value.saved) {
       await wallet.refreshLedgers()
       ElMessage.success(t('settings.importSaved'))
@@ -138,15 +138,13 @@ function importFile(preview: boolean) {
   })
 }
 function exportFile(format: string) {
-  const query = new URLSearchParams(exportIds.value.map(id => ['ledger_id',String(id)]))
-  const path = '/exports/' + format + (query.size ? '?' + query : '')
-  return run(() => download(path,'wealth-wallet.' + format))
+  return run(() => service.exportFile(format, exportIds.value))
 }
 </script>
 
 <template>
-  <div class="page-heading"><div><h1>{{ t('common.settings') }}</h1><p>{{ t('settings.description') }}</p></div></div>
-  <div class="tabs"><button v-for="[value,title] in tabs" :key="value" :class="{active:tab === value}" @click="tab = value">{{ title }}</button></div>
+  <div class="page-heading"><div><h1>{{ t('common.settings') }}</h1><p>{{ t(wallet.capabilities.files ? 'excel.rates' : 'settings.description') }}</p></div></div>
+  <div v-if="wallet.capabilities.onlineRates" class="tabs"><button v-for="[value,title] in tabs" :key="value" :class="{active:tab === value}" @click="tab = value">{{ title }}</button></div>
   <p v-if="errorText && !rateDialog" class="notice error" role="alert">{{ errorText }}</p>
 
   <template v-if="tab === 'accounts'">
@@ -161,14 +159,14 @@ function exportFile(format: string) {
   </template>
 
   <article v-else-if="tab === 'rates'" class="panel">
-    <div class="panel-heading"><div><h2>{{ t('settings.exchangeRateHistory') }}</h2><p>{{ t('settings.rateDescription') }}</p></div><button class="button primary compact" @click="openRate()"><Plus :size="17" />{{ t('settings.newRate') }}</button></div>
+    <div class="panel-heading"><div><h2>{{ t('settings.exchangeRateHistory') }}</h2><p v-if="wallet.capabilities.onlineRates">{{ t('settings.rateDescription') }}</p></div><button class="button primary compact" @click="openRate()"><Plus :size="17" />{{ t('settings.newRate') }}</button></div>
     <div class="filter-bar panel-form">
       <label class="filter-label filter-control">{{ t('common.date') }}<input v-model="rateDay" type="date" /></label>
       <CurrencySelect v-model="rateCurrency" class="filter-control" :label="t('common.currency')" :placeholder="t('common.allCurrencies')" clearable />
     </div>
     <div v-if="!rates.length" class="empty">{{ t('settings.noRatesInThisView') }}</div>
     <div v-else class="table-wrap"><table><thead><tr><th>{{ t('settings.pair') }}</th><th>{{ t('settings.rate') }}</th><th>{{ t('common.date') }}</th><th>{{ t('settings.source') }}</th><th>{{ t('settings.status') }}</th><th>{{ t('common.actions') }}</th></tr></thead><tbody><tr v-for="row in rates" :key="row.id">
-      <td>{{ row.base_currency }} → {{ row.quote_currency }}</td><td>{{ wallet.hidden ? '••••' : row.rate }}</td><td>{{ formatDate(row.rate_date, wallet.language) }}</td><td>{{ row.source }}</td><td>{{ row.is_current ? t('settings.effective') : t('settings.superseded') }}</td><td><button v-if="row.is_current && wallet.user?.is_admin" class="icon-button" :title="t('settings.correctQuote')" @click="openRate(row)"><Pencil :size="16" /></button></td>
+      <td>{{ row.base_currency }} → {{ row.quote_currency }}</td><td>{{ wallet.hidden ? '••••' : row.rate }}</td><td>{{ formatDate(row.rate_date, wallet.language) }}</td><td>{{ row.source }}</td><td>{{ row.is_current ? t('settings.effective') : t('settings.superseded') }}</td><td><button v-if="row.is_current && (wallet.capabilities.files || wallet.user?.is_admin)" class="icon-button" :title="t('settings.correctQuote')" @click="openRate(row)"><Pencil :size="16" /></button></td>
     </tr></tbody></table></div>
     <div v-if="rateOffset || rates.length === rateLimit" class="pagination panel-form"><button class="button secondary compact" :disabled="!rateOffset" @click="rateOffset -= rateLimit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="rates.length < rateLimit" @click="rateOffset += rateLimit">{{ t('common.next') }}</button></div>
   </article>
@@ -212,9 +210,9 @@ function exportFile(format: string) {
     <p v-if="!wallet.user?.is_admin" class="panel-form">{{ t('settings.backupAdminOnly') }}</p>
     <p v-else-if="!wallet.sqliteBackupsAvailable" class="panel-form">{{ t('settings.serverBackupInstructions') }}</p>
     <div v-else class="data-form panel-form">
-      <button class="button primary form-submit" :disabled="busy" @click="run(() => download('/backups','wealth-wallet.sqlite3'))"><Download :size="17" />{{ t('settings.createAndDownloadBackup') }}</button>
+      <button class="button primary form-submit" :disabled="busy" @click="run(() => service.backup())"><Download :size="17" />{{ t('settings.createAndDownloadBackup') }}</button>
       <p>{{ t('settings.restoreInstructions') }}</p>
-      <code>node backend/src/cli.js restore FILE --confirm</code>
+      <code>docs/MIGRATION.md</code>
     </div>
   </article>
 
@@ -250,7 +248,7 @@ function exportFile(format: string) {
       </div>
       <p v-if="errorText" class="notice error" role="alert">{{ errorText }}</p>
       <div class="inline-actions">
-        <button v-if="!correction" type="button" class="button secondary" :aria-busy="fetchingRate"
+        <button v-if="wallet.capabilities.onlineRates && !correction" type="button" class="button secondary" :aria-busy="fetchingRate"
           :disabled="rateBusy || !rate.rate_date || rate.base_currency === rate.quote_currency" @click="fetchRate">
           <Download :size="16" />{{ t(fetchingRate ? 'settings.fetchingRate' : 'settings.fetchRate') }}
         </button>

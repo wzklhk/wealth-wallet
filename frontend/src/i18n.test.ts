@@ -90,6 +90,15 @@ describe('language preferences', () => {
     setActivePinia(createPinia())
   })
 
+  it('allows local files to start and change language without browser storage', () => {
+    const blocked = () => { throw new DOMException('Storage unavailable', 'SecurityError') }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked })
+    const wallet = useWallet()
+    wallet.guestLanguage = 'en'
+    expect(wallet.language).toBe('en')
+    expect(document.title).toBe('Wealth Wallet')
+  })
+
   it('uses the server default on first visit and honors a saved guest preference', async () => {
     vi.spyOn(api, 'get').mockImplementation(async url => {
       if (url === '/auth/status') return { data: authStatus }
@@ -110,7 +119,7 @@ describe('language preferences', () => {
 
   it('applies the profile language and keeps it after logout', async () => {
     storage.set('wealth-language', 'en')
-    vi.spyOn(api, 'post').mockResolvedValue({})
+    vi.spyOn(api, 'post').mockResolvedValue({data:undefined})
     const wallet = useWallet()
     wallet.user = user
     expect(i18n.global.locale.value).toBe('zh-CN')
@@ -126,7 +135,7 @@ describe('language preferences', () => {
   it('switches the active language only after the account preference is saved', async () => {
     const wallet = useWallet()
     wallet.user = user
-    const patch = vi.spyOn(api, 'patch').mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({})
+    const patch = vi.spyOn(api, 'patch').mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({data:undefined})
     await expect(wallet.saveProfile({ language: 'en' })).rejects.toThrow('Offline')
     expect(wallet.language).toBe('zh-CN')
     expect(wallet.savingProfile).toBe(false)

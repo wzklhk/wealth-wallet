@@ -44,6 +44,7 @@ const chineseDetails: Record<string, string> = {
   'Invalid workbook or CSV': '工作簿或 CSV 无效',
   'Ledger not found': '找不到该账本',
   'Member not found': '找不到该成员',
+  'Maximum 5000 rows per sheet': '每张业务表最多支持 5000 条记录',
   'Method Not Allowed': '不支持此请求方法',
   'Missing or repeated workbook key': '工作簿中有缺失或重复的键',
   'Missing same-origin request header': '缺少同源请求头',

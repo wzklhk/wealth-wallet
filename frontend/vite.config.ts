@@ -1,12 +1,33 @@
 import { defineConfig } from 'vite'
+import { resolve } from 'node:path'
 import vue from '@vitejs/plugin-vue'
+import { runtime, root } from './mode.mjs'
+import { singleFile } from './single-file'
 
-export default defineConfig({
-  plugins: [vue()],
-  server: { proxy: { '/api': process.env.WEALTH_API_ORIGIN || 'http://127.0.0.1:8888' } },
-  build: {
-    rollupOptions: {
-      output: { manualChunks: id => id.includes('/node_modules/zrender/') ? 'chart-renderer' : undefined },
+export default defineConfig(() => {
+  const cfg = runtime()
+  const standalone = cfg.local
+  const adapter = standalone ? 'local' : 'api'
+  return {
+    envFile: false, envPrefix: [],
+    base: standalone ? './' : '/',
+    plugins: [vue(), standalone && singleFile()],
+    define: {
+      'import.meta.env.WALLET_LOCAL': JSON.stringify(String(standalone)),
+      'import.meta.env.WALLET_STORAGE': JSON.stringify(cfg.storage ?? ''),
     },
-  },
+    resolve: { dedupe: ['decimal.js','exceljs','zod'],
+      alias: { '#wallet-adapter': resolve(root, 'frontend/src/repositories/' + adapter + '.ts') } },
+    server: standalone ? undefined : {
+      host: cfg.frontHost, port: cfg.frontPort, strictPort: true,
+      fs: { allow: ['.', '../shared/domain'] },
+      proxy: { '/api': new URL(cfg.api!).origin },
+    },
+    build: {
+      outDir: cfg.outDir, emptyOutDir: false,
+      rollupOptions: standalone ? {} : {
+        output: { manualChunks: id => id.includes('/node_modules/zrender/') ? 'chart-renderer' : undefined },
+      },
+    },
+  }
 })

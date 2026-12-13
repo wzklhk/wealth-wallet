@@ -1,0 +1,20 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { runtime } from '../frontend/mode.mjs'
+
+test('legacy and explicit modes',()=>{
+  assert.ok(runtime({APP_MODE:undefined,VITE_EXCEL_MODE:'true'}).local)
+  assert.equal(runtime({APP_MODE:'server',VITE_EXCEL_MODE:'true',BACKEND_TYPE:'node'}).backend,'node')
+})
+test('no server validation for standalone',()=>{
+  assert.equal(runtime({APP_MODE:'standalone',BACKEND_TYPE:'bad',BACKEND_PORT:'bad',
+    SQLITE_ENCRYPTION:'bad',DATABASE_URL:'bad',STANDALONE_STORAGE:'indexeddb'}).storage,'indexeddb')
+})
+test('fail closed on invalid settings',()=>{
+  for(const [name,value] of Object.entries({APP_MODE:'auto',BACKEND_TYPE:'java',APP_ENV:'staging',
+    FRONTEND_PORT:'0',BACKEND_PORT:'12.3',API_BASE_URL:'ftp://example.com/api',DATABASE_URL:'foo',
+    SQLITE_ENCRYPTION:'yes',AUTO_OPEN_BROWSER:'1'}))
+    assert.throws(()=>runtime({APP_MODE:'server',[name]:value}))
+  assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_STORAGE:'localstorage'}))
+  assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_OUTPUT_DIR:'frontend'}))
+})

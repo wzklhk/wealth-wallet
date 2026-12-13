@@ -27,6 +27,7 @@ const items = computed(() => [
 const activeTitle = computed(() => items.value.find(item => item[0] === route.path)?.[2])
 watch(() => route.path, () => { open.value = false })
 async function switchLanguage(language: Language) {
+  if (wallet.capabilities.files) { wallet.guestLanguage = language; return }
   try { await wallet.saveProfile({ language }) }
   catch (err) { ElMessage.error(errorMessage(err)) }
 }
@@ -48,27 +49,36 @@ async function logout() {
       </nav>
       <div class="sidebar-bottom">
         <RouterLink to="/settings" class="nav-item"><Settings :size="18" />{{ items[6][2] }}</RouterLink>
-        <div class="sidebar-user"><span class="avatar">{{ wallet.user?.display_name.slice(0, 1) }}</span>
+        <div v-if="wallet.capabilities.accounts" class="sidebar-user"><span class="avatar">{{ wallet.user?.display_name.slice(0, 1) }}</span>
           <div><strong>{{ wallet.user?.display_name }}</strong><small>{{ wallet.user?.username }}</small></div>
           <button class="icon-button" :title="t('navigation.signOut')" :aria-label="t('navigation.signOut')" @click="logout"><LogOut :size="17" /></button>
         </div>
       </div>
     </aside>
     <div class="workspace">
-      <header class="topbar">
+      <header class="topbar" :class="{ 'excel-bar': wallet.capabilities.files }">
         <div class="breadcrumbs">
           <button class="icon-button mobile-menu" :aria-label="t('navigation.toggleNavigation')" @click="open = !open"><component :is="open ? X : Menu" :size="21" /></button>
           <span class="breadcrumb-root">{{ t('navigation.workspace') }}</span><ChevronRight class="breadcrumb-root" :size="14" /><strong>{{ activeTitle }}</strong>
         </div>
+        <slot name="file" />
         <div class="top-actions">
           <LanguageMenu :model-value="wallet.language"
             :disabled="wallet.savingProfile" @update:model-value="switchLanguage" />
           <button class="icon-button" :title="t('navigation.amountPrivacy')" :aria-label="t('navigation.amountPrivacy')" :aria-pressed="wallet.hidden" @click="wallet.hidden = !wallet.hidden"><component :is="wallet.hidden ? EyeOff : Eye" :size="19" /></button>
           <button class="icon-button" :title="t('navigation.switchAppearance')" :aria-label="t('navigation.switchAppearance')" :aria-pressed="wallet.dark" @click="wallet.dark = !wallet.dark"><component :is="wallet.dark ? Sun : Moon" :size="18" /></button>
-          <RouterLink to="/settings" class="top-avatar avatar" :aria-label="t('navigation.profileSettings')">{{ wallet.user?.display_name.slice(0, 1) }}</RouterLink>
+          <RouterLink v-if="wallet.capabilities.accounts" to="/settings" class="top-avatar avatar" :aria-label="t('navigation.profileSettings')">{{ wallet.user?.display_name.slice(0, 1) }}</RouterLink>
         </div>
       </header>
       <main class="page-content" :class="{ 'page-content--analytics': route.path === '/analytics' }"><slot /></main>
     </div>
   </div>
 </template>
+
+<style scoped>
+.excel-bar { flex-wrap: wrap; padding-block: 8px; }
+@media (max-width: 940px) {
+  .excel-bar .top-actions { order: 1; }
+  .excel-bar :slotted(.file-actions) { order: 2; flex-basis: 100%; }
+}
+</style>

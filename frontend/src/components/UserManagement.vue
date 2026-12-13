@@ -3,7 +3,8 @@ import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Plus } from 'lucide-vue-next'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import { defaultLanguage, enumLabel } from '../i18n'
 import { useWallet } from '../store'
 import type { Role, User } from '../types'
@@ -45,8 +46,8 @@ async function load() {
   pageError.value = undefined
   try {
     const [userResult, ledgerResult] = await Promise.all([
-      api.get<User[]>('/users', { params: { offset: offset.value, limit: pageSize + 1 } }),
-      ledgersLoaded.value ? undefined : api.get<LedgerOption[]>('/users/ledger-options'),
+      service.users<User[]>({ params: { offset: offset.value, limit: pageSize + 1 } }),
+      ledgersLoaded.value ? undefined : service.ledgerOptions<LedgerOption[]>(),
     ])
     users.value = userResult.data.slice(0, pageSize)
     hasNext.value = userResult.data.length > pageSize
@@ -72,7 +73,7 @@ async function open(user?: User) {
   if (user) {
     busy.value = true
     try {
-      const { data } = await api.get<{ ledger_access: LedgerGrant[] }>(`/users/${user.id}/ledger-access`)
+      const { data } = await service.access<{ ledger_access: LedgerGrant[] }>(user.id)
       grants.value = data.ledger_access
     } catch (err) { pageError.value = err; return }
     finally { busy.value = false }
@@ -98,8 +99,8 @@ async function save() {
   formError.value = undefined
   try {
     const payload = { ledger_access: grants.value }
-    if (editing.value) await api.put(`/users/${editing.value.id}/ledger-access`, payload)
-    else await api.post('/users', { ...profile, ...payload })
+    if (editing.value) await service.setAccess(editing.value.id, payload)
+    else await service.createUser({ ...profile, ...payload })
     dialog.value = false
     ElMessage.success(t(editing.value ? 'settings.accessSaved' : 'settings.userCreated'))
     await load()
@@ -111,7 +112,7 @@ async function setActive(user: User) {
   busy.value = true
   pageError.value = undefined
   try {
-    await api.patch(`/users/${user.id}/active`, null, { params: { active: !user.is_active } })
+    await service.setActive(user.id, !user.is_active)
     await load()
   } catch (err) { pageError.value = err }
   finally { busy.value = false }

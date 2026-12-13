@@ -3,7 +3,8 @@ import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { ArrowDownUp, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { confirm } from '../confirm'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, localDate, money } from '../format'
 import { enumLabel } from '../i18n'
@@ -32,7 +33,7 @@ async function load() {
   error.value = ''
   try {
     const [year,num] = month.value.split('-').map(Number)
-    rows.value = (await api.get<FinancialRecord[]>('/financial-records',{params:{ledger_id:filter.value || undefined,
+    rows.value = (await service.records<FinancialRecord[]>({params:{ledger_id:filter.value || undefined,
       start:month.value ? month.value + '-01' : undefined,end:month.value ? localDate(new Date(year,num,0)) : undefined,
       offset:offset.value,limit}})).data
   } catch (err) { error.value = errorMessage(err) }
@@ -41,7 +42,7 @@ watch([filter,month],() => { if (offset.value) offset.value = 0; else load() },{
 watch(offset,load)
 watch(() => fields.ledger_id,async id => {
   if (!id) return
-  try { accounts.value = (await api.get<Account[]>('/accounts',{params:{ledger_id:id,include_archived:true}})).data }
+  try { accounts.value = (await service.accounts<Account[]>({params:{ledger_id:id,include_archived:true}})).data }
   catch (err) { formError.value = errorMessage(err) }
 })
 function edit(row?: FinancialRecord) {
@@ -58,8 +59,8 @@ async function save() {
   try {
     const data = {...fields,account_id:fields.granularity === 'MONTHLY' ? null : fields.account_id,
       record_date:fields.record_date.length === 7 ? fields.record_date + '-01' : fields.record_date}
-    if (editing.value) await api.put('/financial-records/' + editing.value.id,data)
-    else await api.post('/financial-records',data)
+    if (editing.value) await service.editRecord(editing.value.id,data)
+    else await service.addRecord(data)
     open.value = false; await load()
   } catch (err) { formError.value = errorMessage(err) }
   finally { busy.value = false }
@@ -67,7 +68,7 @@ async function save() {
 async function remove(row: FinancialRecord) {
   try { await confirm(t('finance.confirmDelete')) }
   catch { return }
-  try { await api.delete('/financial-records/' + row.id); await load() }
+  try { await service.removeRecord(row.id); await load() }
   catch (err) { error.value = errorMessage(err) }
 }
 </script>

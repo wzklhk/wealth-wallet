@@ -5,7 +5,8 @@ import { Archive, ArrowUpRight, Layers3, Pencil, Plus, Settings2, Trash2, Users 
 import { ElAutocomplete } from 'element-plus'
 import 'element-plus/es/components/autocomplete/style/css'
 import { confirm } from '../confirm'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import GridLayoutPicker from '../components/GridLayoutPicker.vue'
 import LedgerIcon from '../components/LedgerIcon.vue'
@@ -35,7 +36,7 @@ const iconOptions = [
 ] as const
 const prefs = reactive({include_in_total:true, is_hidden:false, sort_order:0})
 const members = ref<Array<{username:string; display_name:string; role:Role; is_active:boolean}>>([])
-const member = reactive({username:'', role:'VIEWER'})
+const member = reactive({username:'', role:'VIEWER' as Role})
 const fmt = (value: string | null | undefined, code: string) => money(value, code, wallet.language, wallet.hidden)
 
 watch(layoutKey, key => {
@@ -62,7 +63,7 @@ let epoch = 0
 watch(cards, async rows => {
   const id = ++epoch
   const result = await Promise.allSettled(rows.filter(row => !row.is_archived).map(async row =>
-    [row.id, (await api.get<Report>('/analytics/balance-sheet', {params:{ledger_id:row.id}})).data] as const))
+    [row.id, (await service.balanceSheet<Report>({params:{ledger_id:row.id}})).data] as const))
   if (id === epoch) estimates.value = Object.fromEntries(result.flatMap(value => value.status === 'fulfilled' ? [value.value] : []))
 }, {immediate:true})
 async function run(action: () => Promise<void>) {
@@ -73,26 +74,25 @@ async function run(action: () => Promise<void>) {
 async function show(which: string, row?: Ledger) {
   selected.value = row; mode.value = which; open.value = true; error.value = ''
   if (which === 'form') Object.assign(fields, {name:row?.name || '', type:row?.type || '', description:row?.description || '',
-    base_currency:row?.base_currency || wallet.user?.base_currency || 'CNY', icon:row?.icon || '', color:row?.color || '#5b48e6'})
+    base_currency:row?.base_currency || wallet.baseCurrency, icon:row?.icon || '', color:row?.color || '#5b48e6'})
   if (which === 'prefs' && row) Object.assign(prefs, {include_in_total:row.include_in_total,is_hidden:row.is_hidden,sort_order:row.sort_order})
   if (which === 'members') {
     members.value = []; member.username = ''; member.role = 'VIEWER'
     await run(loadMembers)
   }
 }
-const uri = () => '/ledgers/' + selected.value?.id
-async function loadMembers() { members.value = (await api.get(uri() + '/members')).data }
+async function loadMembers() { members.value = (await service.members(selected.value!.id)).data }
 function save() {
   return run(async () => {
-    if (mode.value === 'prefs') await api.put(uri() + '/preferences', prefs)
-    else if (selected.value) await api.put(uri(), fields)
-    else await api.post('/ledgers', fields)
+    if (mode.value === 'prefs') await service.preferences(selected.value!.id, prefs)
+    else if (selected.value) await service.editLedger(selected.value.id, fields)
+    else await service.createLedger(fields)
     open.value = false; await wallet.refreshLedgers()
   })
 }
 function saveMember() {
   return run(async () => {
-    await api.put(uri() + '/members/' + encodeURIComponent(member.username), {role:member.role})
+    await service.grant(selected.value!.id, member.username, member.role)
     member.username = ''; await loadMembers(); await wallet.refreshLedgers()
   })
 }
@@ -100,7 +100,7 @@ async function removeMember(username: string) {
   try { await confirm(t('ledgers.confirmRemoveMember')) }
   catch { return }
   await run(async () => {
-    await api.delete(uri() + '/members/' + encodeURIComponent(username))
+    await service.revoke(selected.value!.id, username)
     if (wallet.user?.username === username) open.value = false
     else await loadMembers()
     await wallet.refreshLedgers()
@@ -109,40 +109,41 @@ async function removeMember(username: string) {
 async function archive(row: Ledger) {
   try { await confirm(t('ledgers.confirmArchive')) }
   catch { return }
-  await run(async () => { await api.post('/ledgers/' + row.id + '/archive', {confirm_nonzero:true}); await wallet.refreshLedgers() })
+  await run(async () => { await service.archiveLedger(row.id); await wallet.refreshLedgers() })
 }
 async function remove(row: Ledger) {
   try { await confirm(t('ledgers.confirmDelete', { name: row.name }), t('common.delete')) }
   catch { return }
   await run(async () => {
-    await api.delete('/ledgers/' + row.id)
+    await service.removeLedger(row.id)
     await wallet.refreshLedgers()
   })
 }
 </script>
 
 <template>
-  <div class="page-heading"><div><h1>{{ t('common.ledgers') }}</h1><p>{{ t('ledgers.description') }}</p></div><button class="button primary" @click="show('form')"><Plus :size="18" />{{ t('ledgers.newLedger') }}</button></div>
+  <div class="page-heading"><div><h1>{{ t('common.ledgers') }}</h1><p>{{ t(wallet.capabilities.files ? 'excel.ledgers' : 'ledgers.description') }}</p></div><button class="button primary" @click="show('form')"><Plus :size="18" />{{ t('ledgers.newLedger') }}</button></div>
   <div class="filter-bar ledger-toolbar">
-    <label class="check-label"><input v-model="showArchived" type="checkbox" />{{ t('ledgers.showArchivedLedgers') }}</label>
+    <label v-if="wallet.capabilities.sharing" class="check-label"><input v-model="showArchived" type="checkbox" />{{ t('ledgers.showArchivedLedgers') }}</label>
     <GridLayoutPicker :model-value="layout" :label="t('ledgers.layout')" @update:model-value="setLayout" />
   </div>
   <p v-if="!open && error" class="notice error" role="alert">{{ error }}</p>
   <div v-if="!cards.length" class="panel empty"><Layers3 :size="34" /><p>{{ t('ledgers.noLedgers') }}</p></div>
   <div v-else class="layout-grid ledger-grid" :data-columns="layout">
     <article v-for="row in cards" :key="row.id" class="panel ledger-card">
-      <div class="ledger-card-top"><LedgerIcon :icon="row.icon" :color="row.color" /><div><h2>{{ row.name }}</h2><p>{{ row.type || t('common.unclassified') }} · {{ row.base_currency }}</p></div><span class="tag">{{ row.is_archived ? t('common.archived') : enumLabel(row.role) }}</span></div>
+      <div class="ledger-card-top"><LedgerIcon :icon="row.icon" :color="row.color" /><div><h2>{{ row.name }}</h2><p>{{ row.type || t('common.unclassified') }} · {{ row.base_currency }}</p></div><span v-if="wallet.capabilities.sharing" class="tag">{{ row.is_archived ? t('common.archived') : enumLabel(row.role) }}</span></div>
       <p v-if="row.description">{{ row.description }}</p>
       <div class="ledger-value"><small>{{ t('common.netWorth') }}</small><strong>{{ fmt(estimates[row.id]?.net_worth,row.base_currency) }}</strong></div>
       <div class="ledger-comparison"><span>{{ t('common.assets') }} <strong>{{ fmt(estimates[row.id]?.assets,row.base_currency) }}</strong></span><span>{{ t('common.liabilities') }} <strong>{{ fmt(estimates[row.id]?.liabilities,row.base_currency) }}</strong></span></div>
-      <div class="ledger-meta">{{ t('common.memberCount', row.member_count) }} · {{ t('common.accountCount', row.account_count) }} · {{ formatDate(row.updated_at, wallet.language) }}</div>
+      <div v-if="wallet.capabilities.files" class="ledger-meta">{{ t('common.accountCount', row.account_count) }}</div>
+      <div v-else class="ledger-meta">{{ t('common.memberCount', row.member_count) }} · {{ t('common.accountCount', row.account_count) }} · {{ formatDate(row.updated_at, wallet.language) }}</div>
       <div class="card-actions">
         <RouterLink class="button subtle compact" :to="{path:'/analytics',query:{ledger:row.id}}">{{ t('ledgers.details') }}<ArrowUpRight :size="15" /></RouterLink>
-        <button class="icon-button" :title="t('ledgers.preferences')" @click="show('prefs',row)"><Settings2 :size="17" /></button>
-        <button class="icon-button" :title="t('ledgers.members')" @click="show('members',row)"><Users :size="17" /></button>
+        <button v-if="wallet.capabilities.sharing" class="icon-button" :title="t('ledgers.preferences')" @click="show('prefs',row)"><Settings2 :size="17" /></button>
+        <button v-if="wallet.capabilities.sharing" class="icon-button" :title="t('ledgers.members')" @click="show('members',row)"><Users :size="17" /></button>
         <template v-if="row.role === 'OWNER'">
           <button class="icon-button" :title="t('common.edit')" @click="show('form',row)"><Pencil :size="16" /></button>
-          <button v-if="!row.is_archived" class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button>
+          <button v-if="wallet.capabilities.sharing && !row.is_archived" class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button>
           <button class="icon-button danger" :title="t('common.delete')" :aria-label="t('common.delete')" :disabled="busy" @click="remove(row)"><Trash2 :size="16" /></button>
         </template>
       </div>

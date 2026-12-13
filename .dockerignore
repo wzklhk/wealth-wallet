@@ -4,7 +4,11 @@
 .env.*
 **/node_modules
 **/dist
+**/dist-excel
+**/.env*
 backend/build
+backend/python/build
+*.wwx
 **/*.db*
 **/*.sqlite*
 **/__pycache__

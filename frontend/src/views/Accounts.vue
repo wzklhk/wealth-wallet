@@ -5,7 +5,8 @@ import { Archive, ArrowDown, ArrowDownUp, ArrowUp, Filter, Landmark, Pencil, Plu
 import { emptyAccountFilters, selectAccountRows, snapshotStatus, validateAmountRange } from '../account-table'
 import type { AccountColumn, AccountRange, AccountSort } from '../account-table'
 import { confirm } from '../confirm'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import CurrencySelect from '../components/CurrencySelect.vue'
 import { formatDate, money } from '../format'
 import { enumLabel } from '../i18n'
@@ -103,7 +104,7 @@ function clearFilters() {
 const fmt = (value: string | null | undefined, code: string | undefined) => money(value, code, wallet.language, wallet.hidden)
 const fields = reactive<AccountFields>({name:'',currency:'',type:'',institution:'',description:'',
   icon:'',color:'',sort_order:0,is_investable:false,opened_on:null})
-const defaultCurrency = (ledgerId: number | '') => wallet.ledgers.find(row => row.id === ledgerId)?.base_currency || wallet.user!.base_currency
+const defaultCurrency = (ledgerId: number | '') => wallet.ledgers.find(row => row.id === ledgerId)?.base_currency || wallet.baseCurrency
 let epoch = 0
 async function load() {
   const id = ++epoch
@@ -112,7 +113,7 @@ async function load() {
     const params = { ledger_id: filter.value || undefined, include_archived: archived.value, limit: requestSize }
     const accounts: Account[] = []
     for (let offset = 0; ; offset += requestSize) {
-      const { data } = await api.get<Account[]>('/accounts', { params: { ...params, offset } })
+      const { data } = await service.accounts<Account[]>({ params: { ...params, offset } })
       if (id !== epoch) return
       accounts.push(...data)
       if (data.length < requestSize) break
@@ -122,7 +123,7 @@ async function load() {
     try {
       const ledgerIds = [...new Set(accounts.map(row => row.ledger_id))]
       if (ledgerIds.length) {
-        const result = await api.get<Report>('/analytics/balance-sheet', { params: { ledger_id: ledgerIds, currency: wallet.user?.base_currency } })
+        const result = await service.balanceSheet<Report>({ params: { ledger_id: ledgerIds, currency: wallet.baseCurrency } })
         valuation = result.data
       }
     } finally {
@@ -147,8 +148,8 @@ async function save() {
   busy.value = true; formError.value = ''
   try {
     const data = {...fields,opened_on:fields.opened_on || null}
-    if (editing.value) await api.put('/accounts/' + editing.value.id,data)
-    else { await api.post('/accounts',{...data,ledger_id:target.value}); await wallet.refreshLedgers() }
+    if (editing.value) await service.editAccount(editing.value.id,data)
+    else { await service.createAccount({...data,ledger_id:target.value}); await wallet.refreshLedgers() }
     open.value = false; await load()
   } catch (err) { formError.value = errorMessage(err) }
   finally { busy.value = false }
@@ -156,7 +157,7 @@ async function save() {
 async function archive(row: Account) {
   try { await confirm(t('accounts.confirmArchive')) }
   catch { return }
-  try { await api.post('/accounts/' + row.id + '/archive',{confirm_nonzero:true}); await load() }
+  try { await service.archiveAccount(row.id); await load() }
   catch (err) { error.value = errorMessage(err) }
 }
 async function remove(row: Account) {
@@ -164,7 +165,7 @@ async function remove(row: Account) {
   catch { return }
   busy.value = true; error.value = ''
   try {
-    await api.delete('/accounts/' + row.id)
+    await service.removeAccount(row.id)
     await load()
     await wallet.refreshLedgers()
   } catch (err) { error.value = errorMessage(err) }
@@ -179,7 +180,7 @@ async function remove(row: Account) {
       <el-option value="" :label="t('common.allLedgers')" />
       <el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" />
     </el-select>
-    <label class="check-label"><input v-model="archived" type="checkbox" />{{ t('accounts.showArchivedAccounts') }}</label>
+    <label v-if="wallet.capabilities.archive" class="check-label"><input v-model="archived" type="checkbox" />{{ t('accounts.showArchivedAccounts') }}</label>
     <button class="button secondary compact" type="button" :aria-expanded="filtersOpen" aria-controls="account-filters" @click="filtersOpen = !filtersOpen">
       <Filter :size="15" />{{ t('accounts.filterAccounts') }}
     </button>
@@ -243,14 +244,14 @@ async function remove(row: Account) {
       <td><RouterLink :to="{path:'/analytics',query:{account:row.id}}">{{ row.name }}</RouterLink><small>{{ row.institution }}</small></td>
       <td>{{ row.type || '—' }}</td><td>{{ row.currency }}</td>
       <td>{{ fmt(row.latest?.balance ?? '0', row.latest?.currency) }}<small v-if="row.latest && row.latest.currency !== row.currency">{{ row.latest.currency }}</small></td>
-      <td>{{ fmt(positions.get(row.id)?.converted, report?.currency || wallet.user!.base_currency) }}</td>
+      <td>{{ fmt(positions.get(row.id)?.converted, report?.currency || wallet.baseCurrency) }}</td>
       <td>{{ formatDate(row.latest?.snapshot_date, wallet.language) }}
         <small>{{ statusLabel(accountStatus(row)) }}</small>
       </td>
       <td><div v-if="row.role !== 'VIEWER'" class="inline-actions">
         <template v-if="!row.is_archived">
           <button class="icon-button" :title="t('common.edit')" @click="edit(row)"><Pencil :size="16" /></button>
-          <button class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button>
+          <button v-if="wallet.capabilities.archive" class="icon-button" :title="t('common.archive')" @click="archive(row)"><Archive :size="17" /></button>
         </template>
         <button class="icon-button danger" :title="t('common.delete')" :aria-label="t('common.delete')" :disabled="busy || loading" @click="remove(row)"><Trash2 :size="16" /></button>
       </div></td>

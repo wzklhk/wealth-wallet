@@ -9,7 +9,8 @@ import { analyticsQueryFromRoute, analyticsQueryParams, analyticsRangeError, sna
 import {
   copyAnalyticsSetup, readAnalyticsTemplates, saveAnalyticsTemplate, templateNameLimit, type AnalyticsTemplate,
 } from '../analytics-templates'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import AnalyticsCharts from '../components/AnalyticsCharts.vue'
 import AnalyticsQueryPanel from '../components/AnalyticsQueryPanel.vue'
 import AnalyticsTemplateSidebar from '../components/AnalyticsTemplateSidebar.vue'
@@ -20,7 +21,7 @@ import type { Report } from '../types'
 const { t } = useI18n()
 const route = useRoute()
 const wallet = useWallet()
-const defaultCurrency = computed(() => wallet.user?.base_currency || 'CNY')
+const defaultCurrency = computed(() => wallet.baseCurrency)
 const draft = ref(analyticsQueryFromRoute(route.query))
 const applied = shallowRef(snapshotAnalyticsQuery(draft.value))
 const queryValidation = computed(() => analyticsRangeError(draft.value))
@@ -28,8 +29,12 @@ const expanded = ref(false)
 const report = shallowRef<Report>()
 const loading = ref(false)
 const error = ref('')
-const storageKey = computed(() => wallet.user ? `wealth-analytics-charts:${wallet.user.id}` : '')
-const templatesKey = computed(() => wallet.user ? `wealth-analytics-templates:${wallet.user.id}` : '')
+const preferences = wallet.capabilities.sessionTemplates ? {
+  getItem: (key: string) => wallet.filePreferences.get(key) ?? null,
+  setItem: (key: string, value: string) => wallet.filePreferences.set(key, value),
+} : localStorage
+const storageKey = computed(() => wallet.user ? `wealth-analytics-charts:${wallet.user.id}` : 'excel-charts')
+const templatesKey = computed(() => wallet.user ? `wealth-analytics-templates:${wallet.user.id}` : 'excel-templates')
 const workspace = shallowRef<ChartWorkspace>(readChartWorkspace(null))
 const templates = shallowRef<AnalyticsTemplate[]>([])
 const activeTemplateName = ref('')
@@ -41,20 +46,20 @@ const allocationHistory = computed(() =>
   workspace.value.charts.some(chart => chart.metric === 'assets' && !isSnapshotChart(chart.type)))
 
 watch(storageKey, key => {
-  try { workspace.value = readChartWorkspace(key ? localStorage.getItem(key) : null) }
+  try { workspace.value = readChartWorkspace(key ? preferences.getItem(key) : null) }
   catch { workspace.value = readChartWorkspace(null) }
 }, { immediate: true })
 watch(templatesKey, key => {
   templateDialogOpen.value = false
   activeTemplateName.value = ''
-  try { templates.value = key ? readAnalyticsTemplates(localStorage.getItem(key)) : [] }
+  try { templates.value = key ? readAnalyticsTemplates(preferences.getItem(key)) : [] }
   catch { templates.value = [] }
 }, { immediate: true })
 
 function saveWorkspace(next: ChartWorkspace) {
   workspace.value = next
   try {
-    if (storageKey.value) localStorage.setItem(storageKey.value, JSON.stringify(next))
+    if (storageKey.value) preferences.setItem(storageKey.value, JSON.stringify(next))
   } catch { /* Settings remain available for the current visit. */ }
 }
 
@@ -86,7 +91,7 @@ function saveTemplate(mode: 'current' | 'new') {
   }
   const query = snapshotAnalyticsQuery(draft.value)
   try {
-    const saved = readAnalyticsTemplates(localStorage.getItem(key))
+    const saved = readAnalyticsTemplates(preferences.getItem(key))
     const snapshot = { name, ...copyAnalyticsSetup(query, workspace.value) }
     const result = saveAnalyticsTemplate(saved, snapshot, mode)
     if ('error' in result) {
@@ -95,7 +100,7 @@ function saveTemplate(mode: 'current' | 'new') {
       showError(t(result.error))
       return
     }
-    localStorage.setItem(key, JSON.stringify(result.templates))
+    preferences.setItem(key, JSON.stringify(result.templates))
     templates.value = result.templates
   } catch {
     showError(t('analytics.templateSaveFailed'))
@@ -128,9 +133,9 @@ async function removeTemplate(name: string) {
   if (templatesKey.value !== key) return
 
   try {
-    const saved = readAnalyticsTemplates(localStorage.getItem(key))
+    const saved = readAnalyticsTemplates(preferences.getItem(key))
     const next = saved.filter(template => template.name !== name)
-    if (next.length < saved.length) localStorage.setItem(key, JSON.stringify(next))
+    if (next.length < saved.length) preferences.setItem(key, JSON.stringify(next))
     templates.value = next
     if (activeTemplateName.value === name) activeTemplateName.value = ''
     ElMessage.success(t('analytics.templateDeleted'))
@@ -155,7 +160,7 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
   onCleanup(() => controller.abort())
   loading.value = true
   try {
-    const { data } = await api.get<Report>('/analytics', { signal: controller.signal, params: {
+    const { data } = await service.analytics<Report>({ signal: controller.signal, params: {
       ...analyticsQueryParams(query),
       include_allocation_history: includeHistory || undefined,
     } })
@@ -203,7 +208,7 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
 
     <el-dialog v-model="templateDialogOpen" :title="t('analytics.newTemplate')" width="min(460px, 94vw)">
       <form class="data-form" @submit.prevent="saveTemplate('new')">
-        <p class="muted">{{ t('analytics.templateContents') }}</p>
+        <p class="muted">{{ t(wallet.capabilities.sessionTemplates ? 'excel.templates' : 'analytics.templateContents') }}</p>
         <label>{{ t('analytics.templateName') }}
           <input v-model="templateName" :maxlength="templateNameLimit" required @input="templateError = ''" />
         </label>

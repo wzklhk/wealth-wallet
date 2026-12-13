@@ -3,7 +3,7 @@ import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
 import { analyticsRangeError, defaultAnalyticsQuery, type AnalyticsQuery, type AnalyticsRange } from '../analytics-query'
-import { api } from '../api'
+import { walletService as service } from '../services/wallet'
 import { formatDate } from '../format'
 import { useWallet } from '../store'
 import type { Account } from '../types'
@@ -54,7 +54,7 @@ function applyQuery() {
   if (!queryValidation.value) emit('apply')
 }
 
-api.get<Account[]>('/accounts', { params: { include_archived: true } })
+service.accounts<Account[]>({ params: { include_archived: true } })
   .then(({ data }) => { accounts.value = data })
   .catch(() => {})
 </script>
@@ -68,7 +68,7 @@ api.get<Account[]>('/accounts', { params: { include_archived: true } })
         <span>{{ periodLabel }}</span>
         <span>{{ t(`analytics.granularity_${applied.granularity}`) }}</span>
         <span>{{ scopeLabel }}</span>
-        <span>{{ applied.currency || reportCurrency || wallet.user?.base_currency || 'CNY' }}</span>
+        <span>{{ applied.currency || reportCurrency || wallet.baseCurrency }}</span>
       </span>
       <ChevronDown :size="17" class="query-chevron" aria-hidden="true" />
     </button>

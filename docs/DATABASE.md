@@ -1,5 +1,7 @@
 # 数据库
 
+Python 迁移位于 [Alembic](../backend/python/migrations/versions)，两端遵守 [公共版本清单](../shared/schemas/database.json)。每次调整表结构时必须为同一版本编写两端升级逻辑并运行往返测试。升级备份和还原见[迁移指南](MIGRATION.md)。货币小数位以 [精度表](../shared/domain/currencies.json) 为准。
+
 ```mermaid
 erDiagram
     users ||--o{ user_ledgers : joins
@@ -22,7 +24,7 @@ erDiagram
 | sessions | 会话令牌摘要、用户、过期时间 |
 | login_limits | 登录限流计数及窗口 |
 
-完整列类型与数据库约束见 [Node.js 迁移程序](../backend/src/migrate.js)。新库直接创建 `0007` 结构，旧库按 `alembic_version` 中的版本执行所需升级，未知版本会被拒绝。运行 `npm run migrate` 可独立执行迁移。SQLite、MySQL 和 PostgreSQL 共用同一套迁移。SQLite 启用外键约束，在写事务起始处对版本表执行不修改记录的 UPDATE，先取得写锁再读取权限。MySQL 和 PostgreSQL 锁定 `alembic_version` 版本行串行化 API 写事务，并用可重复读提供读取请求的一致视图。MySQL 应用表使用 InnoDB、`utf8mb4` 和区分大小写的二进制排序规则。账户归档后仍可读取归档前的快照和估值。快照余额按该笔 `currency` 的最小货币单位存储，欠款用负数表示。
+完整列类型与数据库约束见 [Node.js 迁移程序](../backend/node/src/migrate.js)。新库直接创建 `0007` 结构，旧库按 `alembic_version` 中的版本执行所需升级，未知版本会被拒绝。运行 `.\run.ps1 migrate` 或 `bash run.sh migrate` 可独立执行迁移。SQLite、MySQL 和 PostgreSQL 共用同一套迁移。SQLite 启用外键约束，在写事务起始处对版本表执行不修改记录的 UPDATE，先取得写锁再读取权限。MySQL 和 PostgreSQL 锁定 `alembic_version` 版本行串行化 API 写事务，并用可重复读提供读取请求的一致视图。MySQL 应用表使用 InnoDB、`utf8mb4` 和区分大小写的二进制排序规则。账户归档后仍可读取归档前的快照和估值。快照余额按该笔 `currency` 的最小货币单位存储，欠款用负数表示。
 
 账本图标使用 `ledgers.icon` 保存 Unicode 文本（包括 Emoji），空字符串使用默认图标。账本目录、估值结果和工作簿共用同一字段。
 
@@ -40,6 +42,6 @@ erDiagram
 
 ## 测试
 
-运行 `npm --prefix backend test`。测试使用独立的临时 SQLite 文件及内存库，覆盖鉴权、事务回滚、金额精度、历史版本升级、加密转换和恢复。
+运行 `npm --prefix backend/node test`。测试使用独立的临时 SQLite 文件及内存库，覆盖鉴权、事务回滚、金额精度、历史版本升级、加密转换和恢复。
 
 要在 MySQL 或 PostgreSQL 上运行同一套 API 用例，可将环境变量 `WEALTH_WALLET_TEST_DATABASE_URL` 指向专用测试库。每个用例独立创建并清理随机命名的 MySQL 数据库或 PostgreSQL schema，测试账号需有相应创建与删除权限。加密与文件恢复用例始终使用临时 SQLite。

@@ -2,7 +2,8 @@
 import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { ArrowRight, Layers3, ShieldCheck, WalletCards } from 'lucide-vue-next'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import LanguageMenu from '../components/LanguageMenu.vue'
 import { useWallet } from '../store'
 import type { User } from '../types'
@@ -20,7 +21,7 @@ async function submit() {
   failure.value = undefined
   busy.value = true
   try {
-    wallet.user = (await api.post<User>('/auth/login', form)).data
+    wallet.user = (await service.login<User>(form)).data
     emit('authenticated')
   } catch (err) { failure.value = err }
   finally { busy.value = false }

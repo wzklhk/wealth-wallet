@@ -3,7 +3,8 @@ import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Pencil } from 'lucide-vue-next'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import { languageNames } from '../i18n'
 import { useWallet } from '../store'
 import type { User } from '../types'
@@ -93,7 +94,7 @@ async function savePassword() {
   if (mismatchedPassword.value) return
   busy.value = true
   try {
-    await api.put('/users/me/password', password)
+    await service.password(password)
     closePasswordEditor()
     ElMessage.success(t('settings.passwordChanged'))
   } catch (err) { passwordError.value = err }

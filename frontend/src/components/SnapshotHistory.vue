@@ -3,7 +3,8 @@ import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { ChevronRight, Eye, Pencil, Plus, Trash2 } from 'lucide-vue-next'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import { confirm } from '../confirm'
 import { formatDate, localDate, money } from '../format'
 import { useWallet } from '../store'
@@ -60,7 +61,7 @@ const timestamp = (value: string) => new Intl.DateTimeFormat(wallet.language, {
 
 async function loadAccounts() {
   refsFailed.value = false
-  try { accounts.value = (await api.get<SnapshotAccount[]>('/snapshots/accounts')).data }
+  try { accounts.value = (await service.snapshotAccounts<SnapshotAccount[]>()).data }
   catch (err) { refsFailed.value = true; error.value = err }
 }
 
@@ -69,7 +70,7 @@ async function loadHistory() {
   loading.value = true
   error.value = undefined
   try {
-    const { data } = await api.get<Snapshot[]>('/snapshots', { params: {
+    const { data } = await service.snapshots<Snapshot[]>({ params: {
       ledger_id: ledgerId.value || undefined, account_id: accountId.value || undefined,
       paginate_by_date: true, offset: offset.value, limit: pageSize + 1,
     } })
@@ -106,7 +107,7 @@ function changeLedger(value: number | '') {
 function selectAccount(id: number) {
   form.account_id = id
   if (!editing.value) {
-    form.currency = selectedAccount.value?.currency ?? wallet.user!.base_currency
+    form.currency = selectedAccount.value?.currency ?? wallet.baseCurrency
     form.snapshot_date = maxDate.value
   }
 }
@@ -116,7 +117,7 @@ function openForm(row?: Snapshot) {
   editing.value = row
   formError.value = undefined
   Object.assign(form, { account_id: row?.account_id, snapshot_date: row?.snapshot_date ?? localDate(),
-    balance: row?.balance ?? '', currency: row?.currency ?? wallet.user!.base_currency, notes: row?.notes ?? '' })
+    balance: row?.balance ?? '', currency: row?.currency ?? wallet.baseCurrency, notes: row?.notes ?? '' })
   if (!row && accountId.value && accountMap.value.get(accountId.value)?.can_write) selectAccount(accountId.value)
   dialog.value = true
 }
@@ -125,7 +126,7 @@ async function view(row: Snapshot) {
   busy.value = true
   error.value = undefined
   try {
-    details.value = (await api.get<SnapshotDetails>(`/snapshots/${row.id}`)).data
+    details.value = (await service.details<SnapshotDetails>(row.id)).data
     dialog.value = true
   } catch (err) { error.value = err }
   finally { busy.value = false }
@@ -138,10 +139,10 @@ async function save() {
   try {
     if (editing.value) {
       try { await confirm(t('snapshots.confirmUpdate')) } catch { return }
-      await api.put(`/snapshots/${editing.value.id}`, { ...form })
-    } else await api.post('/snapshots', { ...form })
+      await service.editSnapshot(editing.value.id, { ...form })
+    } else await service.addSnapshot({ ...form })
     dialog.value = false
-    ElMessage.success(t('snapshots.snapshotSaved'))
+    ElMessage.success(t(wallet.capabilities.files ? 'excel.applied' : 'snapshots.snapshotSaved'))
     await loadHistory()
   } catch (err) { formError.value = err }
   finally { busy.value = false }
@@ -152,7 +153,7 @@ async function remove(row: Snapshot) {
   error.value = undefined
   try {
     try { await confirm(t('snapshots.confirmDelete')) } catch { return }
-    await api.delete(`/snapshots/${row.id}`)
+    await service.removeSnapshot(row.id)
     ElMessage.success(t('snapshots.snapshotDeleted'))
     await loadHistory()
   } catch (err) { error.value = err }
@@ -228,9 +229,9 @@ async function remove(row: Snapshot) {
         <tr><th scope="row">{{ t('snapshots.snapshotDate') }}</th><td>{{ formatDate(details.snapshot_date, wallet.language) }}</td></tr>
         <tr><th scope="row">{{ t('common.balance') }}</th><td>{{ amount(details) }} · {{ details.currency }}</td></tr>
         <tr><th scope="row">{{ t('common.notes') }}</th><td class="snapshot-notes">{{ details.notes || '—' }}</td></tr>
-        <tr><th scope="row">{{ t('snapshots.createdBy') }}</th><td>{{ details.creator_name }}</td></tr>
-        <tr><th scope="row">{{ t('snapshots.createdAt') }}</th><td>{{ timestamp(details.created_at) }}</td></tr>
-        <tr><th scope="row">{{ t('snapshots.updatedAt') }}</th><td>{{ timestamp(details.updated_at) }}</td></tr>
+        <tr v-if="wallet.capabilities.audit"><th scope="row">{{ t('snapshots.createdBy') }}</th><td>{{ details.creator_name }}</td></tr>
+        <tr v-if="wallet.capabilities.audit"><th scope="row">{{ t('snapshots.createdAt') }}</th><td>{{ timestamp(details.created_at) }}</td></tr>
+        <tr v-if="wallet.capabilities.audit"><th scope="row">{{ t('snapshots.updatedAt') }}</th><td>{{ timestamp(details.updated_at) }}</td></tr>
       </tbody></table>
     </div>
     <form v-else class="data-form" @submit.prevent="save">

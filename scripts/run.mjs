@@ -1,69 +1,151 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, readdirSync, copyFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
+import { createServer } from 'node:net'
 import { once } from 'node:events'
+import { pathToFileURL } from 'node:url'
+import { runtime, root } from '../frontend/mode.mjs'
 
-const root = resolve(import.meta.dirname, '..')
 process.chdir(root)
-const [mode = 'default', ...args] = process.argv.slice(2)
-const usage = 'Usage: node scripts/run.mjs [default|build|start|dev|test|migrate|demo|help]'
-if (['help', '-h', '--help'].includes(mode)) {
-  console.log(usage)
-  process.exit(0)
-}
-if (
-  !['default', 'build', 'start', 'dev', 'test', 'migrate', 'demo'].includes(mode) ||
-  (args.length && mode !== 'demo')
-) {
-  console.error(usage)
-  process.exit(2)
-}
-
-function npm(folder, ...command) {
-  const windows = process.platform === 'win32'
-  const options = { cwd: folder, stdio: 'inherit' }
-  const result = process.env.npm_execpath
-    ? spawnSync(process.execPath, [process.env.npm_execpath, ...command], options)
-    : windows
-      ? spawnSync('npm.cmd ' + command.join(' '), { ...options, shell: true })
-      : spawnSync('npm', command, options)
+const [command = 'default', ...args] = process.argv.slice(2)
+const usage = 'run.ps1 / bash run.sh [default|build|start|dev|test|migrate|demo|help]'
+const win = process.platform === 'win32'
+const pyDir = 'backend/python'
+const nodeDir = 'backend/node'
+const cli = nodeDir + '/src/cli.js'
+function run(program, argv, cwd = root) {
+  const result = spawnSync(program, argv, { cwd, stdio: 'inherit' })
   if (result.error) throw result.error
-  if (result.status !== 0) process.exit(result.status || 1)
+  if (result.status !== 0) throw Error(program + ' failed (' + (result.status ?? result.signal) + ')')
 }
-function install(folder, dependency) {
-  if (!existsSync(resolve(folder, 'node_modules', dependency, 'package.json')))
-    npm(folder, 'ci', '--no-audit', '--no-fund')
+function npm(cwd, ...argv) {
+  // Only internal, constant npm arguments reach cmd.exe.
+  if (win) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm.cmd', ...argv], cwd)
+  else run('npm', argv, cwd)
 }
-if (['build', 'default', 'dev', 'test'].includes(mode)) install('frontend', 'vite')
-if (['default', 'build'].includes(mode)) npm('frontend', 'run', 'build')
-if (mode === 'build') process.exit(0)
-if (mode === 'start' && !existsSync('frontend/dist/index.html')) throw Error('Run npm run build first')
-install('backend', 'fastify')
-if (mode === 'test') {
-  npm('backend', 'test')
-  npm('frontend', 'test')
-} else if (['migrate', 'demo'].includes(mode)) {
-  process.argv = [process.execPath, 'backend/src/cli.js', mode, ...args]
-  await import('../backend/src/cli.js')
-} else if (mode === 'dev') {
-  const { config } = await import('../backend/src/config.js')
-  const { host, port } = config()
-  const origin = process.env.WEALTH_API_ORIGIN || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`
-  const api = spawn(process.execPath, ['--watch', 'backend/src/start.js'], { stdio: 'inherit' })
-  const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1'], {
-    cwd: 'frontend',
-    stdio: 'inherit',
-    env: { ...process.env, WEALTH_API_ORIGIN: origin },
+function dependencies(dir) {
+  const hash = createHash('sha256').update(readFileSync(dir + '/package-lock.json')).update(process.versions.modules)
+  const digest = hash.digest('hex')
+  const stamp = dir + '/node_modules/.wallet-lock'
+  const pkg = JSON.parse(readFileSync(dir + '/package.json'))
+  const installed = dir + '/node_modules/.package-lock.json'
+  const versions = existsSync(installed) ? JSON.parse(readFileSync(installed)).packages : {}
+  const locked = JSON.parse(readFileSync(dir + '/package-lock.json')).packages
+  const current = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).every(name => {
+    const key = 'node_modules/' + name
+    return existsSync(dir + '/' + key + '/package.json') &&
+      versions[key]?.version === locked[key]?.version
   })
-  const stop = () => {
-    api.kill()
-    vite.kill()
+  if (!current || existsSync(stamp) && readFileSync(stamp, 'utf8') !== digest) npm(dir, 'ci', '--include=dev', '--no-audit', '--no-fund')
+  else if (dir === nodeDir) {
+    // npm copies file: dependencies when install-links is enabled. Refresh only the local package.
+    for (const name of readdirSync('shared/domain')) {
+      const original = 'shared/domain/' + name
+      const copy = dir + '/node_modules/@wallet/domain/' + name
+      if (!existsSync(copy) || !readFileSync(copy).equals(readFileSync(original))) copyFileSync(original, copy)
+    }
   }
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop)
+  if (!existsSync(stamp) || readFileSync(stamp,'utf8') !== digest) writeFileSync(stamp, digest)
+}
+function python() {
+  const exe = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
+  if (!existsSync(exe)) run(win ? 'python' : 'python3', ['-m', 'venv', '.venv'])
+  const probe = 'import sys; assert sys.version_info >= (3,11); import fastapi,uvicorn,sqlalchemy,alembic,argon2,multipart,openpyxl,dotenv,babel,defusedxml,sqlcipher3,pymysql,psycopg'
+  const test = command === 'test'
+  if (spawnSync(exe, ['-c', probe + (test ? ',pytest,httpx' : '')]).status !== 0)
+    run(exe, ['-m', 'pip', 'install', test ? '.[test]' : '.'], pyDir)
+  return exe
+}
+async function checkPort(host, port) {
+  const probe = createServer()
+  probe.listen(port, host)
+  try { await once(probe, 'listening') }
+  catch (error) { throw Error(host + ':' + port + ' ' + error.code) }
+  await new Promise(done => probe.close(done))
+}
+function open(url) {
+  const app = win ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  const child = spawn(app, win ? ['url.dll,FileProtocolHandler', url] : [url], { stdio: 'ignore', detached: true })
+  child.on('error', () => console.warn('Please open ' + url))
+  child.unref()
+}
+async function serve(cfg, py, dev) {
+  const { frontend } = await import('../frontend/run.mjs')
+  const api = py ? spawn(py, ['-m','app.start','--supervised'], { cwd: pyDir, stdio:['pipe','inherit','inherit'] }) :
+    spawn(process.execPath, ['--experimental-strip-types', nodeDir + '/src/start.ts'], { stdio:'inherit' })
+  let web, stopping = false
+  async function stop() {
+    stopping = true
+    if (api.exitCode === null && !api.killed) {
+      if (py) api.stdin.end()
+      else api.kill()
+    }
+    await web?.close()
+  }
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal, stop)
+  if (process.send) process.once('disconnect', stop)
+  const exited = once(api, 'exit')
   try {
-    const [code] = await Promise.race([once(api, 'exit'), once(vite, 'exit')])
-    process.exitCode = code ?? 0
-  } finally {
-    stop()
+    const health = 'http://' + (cfg.backHost === '0.0.0.0' ? '127.0.0.1' : cfg.backHost) + ':' + cfg.backPort + '/api/health'
+    const deadline = Date.now() + 60000
+    while (!stopping) {
+      if (api.exitCode !== null || api.signalCode || Date.now() > deadline) throw Error('Backend failed health check')
+      const response = await fetch(health, { signal: AbortSignal.timeout(1500) }).catch(() => null)
+      if (response?.ok && (await response.json()).status === 'ok') break
+      await new Promise(done => setTimeout(done, 250))
+    }
+    if (stopping) return
+    web = await frontend(cfg, dev)
+    console.log('Frontend ' + cfg.web + '\nAPI ' + cfg.api)
+    if (cfg.open) open(cfg.web)
+    const [code] = await exited
+    if (!stopping) process.exitCode = code ?? 1
+  } finally { await stop() }
+}
+async function main() {
+  if (['help','-h','--help'].includes(command)) return console.log(usage)
+  if (!['default','build','start','dev','test','migrate','demo'].includes(command) ||
+      (args.length && command !== 'demo')) throw Error(usage)
+  const [major,minor] = process.versions.node.split('.').map(Number)
+  if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
+  const cfg = runtime()
+  const page = resolve(cfg.outDir,'index.html')
+  if (cfg.local) {
+    if (['migrate','demo'].includes(command)) throw Error('Database commands require APP_MODE=server')
+    dependencies('frontend')
+    if (command === 'test') return npm('frontend','test')
+    npm('frontend','run','build')
+    const html = readFileSync(page,'utf8')
+    if (!html.includes('<style>') || !html.includes('<script>') || /<script[^>]*\bsrc=|<link\b[^>]*href=/i.test(html))
+      throw Error('Invalid standalone bundle')
+    console.log('Wealth Wallet · Standalone\nBuild: Success\n' + page + '\n请直接双击 index.html 使用，无需服务器，可关闭终端。')
+    if (cfg.open) open(pathToFileURL(page).href)
+    return
   }
-} else await import('../backend/src/start.js')
+  const dev = command === 'dev' || command === 'default' && cfg.environment === 'development'
+  const launch = ['default','start','dev'].includes(command)
+  if (launch) {
+    await checkPort(cfg.frontHost, cfg.frontPort)
+    await checkPort(cfg.backHost, cfg.backPort)
+  }
+  if (command !== 'start' && !['demo','migrate'].includes(command)) dependencies('frontend')
+  if (command === 'build') return npm('frontend','run','build')
+  if (command === 'start' && !existsSync(page)) throw Error('Run build first')
+  Object.assign(process.env, { BACKEND_HOST:cfg.backHost, BACKEND_PORT:String(cfg.backPort), APP_ENV:cfg.environment })
+  const py = cfg.backend === 'python' ? python() : null
+  if (!py) dependencies(nodeDir)
+  if (command === 'test') {
+    run(process.execPath, ['--test', 'scripts/config.test.mjs'])
+    if (py) run(py,['-m','pytest','-q'],pyDir)
+    else npm(nodeDir,'test')
+    return npm('frontend','test')
+  }
+  if (command === 'demo') return py ? run(py,['-m','app.demo',...args],pyDir) : run(process.execPath,['--experimental-strip-types',cli,'demo',...args])
+  if (py) run(py,['-m','alembic','upgrade','head'],pyDir)
+  else run(process.execPath,['--experimental-strip-types',cli,'migrate'])
+  if (!launch) return
+  if (!dev && command !== 'start') npm('frontend','run','build')
+  await serve(cfg, py, dev)
+}
+main().catch(error => { console.error('Wealth Wallet:', error.message); process.exitCode = 1 })

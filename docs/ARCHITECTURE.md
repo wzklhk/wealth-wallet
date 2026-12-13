@@ -1,8 +1,32 @@
 # 架构
 
-Vue 3、Vite、TypeScript、Vue I18n、Element Plus、Pinia、Vue Router、Axios 和 ECharts 构成浏览器界面。Node.js 后端位于 `backend/src/`。`app.js` 注册 Fastify 路由、Zod 校验、会话和事务，使用 `/api` 前缀，并同源托管前端。Knex 通过 better-sqlite3-multiple-ciphers、mysql2 和 pg 连接数据库，`migrate.js` 负责升级。工作簿使用 ExcelJS，CSV 使用 csv-parse。
+[基线盘点和实施顺序](REFACTOR.md)记录了原分支现状。根 run 脚本调用 scripts/run.mjs，配置解析位于 frontend/mode.mjs。启动器为每个运行模式选择依赖，不向前端传递服务器环境变量。构建配置以白名单定义 WALLET_LOCAL 和 WALLET_STORAGE，禁用 Vite 默认环境前缀注入。
 
-`auth.js` 管理会话与账号，`access.js` 集中检查授权。`catalog.js`、`snapshots.js`、`entries.js` 和 `reports.js` 分别处理目录、快照、汇率与财务记录、报表。导入使用同一套业务写入逻辑，每行使用保存点，预览或任一行出错时回滚外层事务。
+前端使用 Vue 3、Pinia、Vue Router、Vue I18n、Element Plus 和 ECharts。页面通过 services/wallet.ts 和 store.ts 访问 repositories/factory.ts。构建时 #wallet-adapter 只解析到 api.ts 或 local.ts，统一异步接口位于 repositories/interfaces.ts。服务实现以 Axios 处理会话和下载，独立前端服务在 frontend/run.mjs 中转发同源 /api。离线实现由 excel/session.ts 和 requests.ts 调用内存模型，批量操作先在副本校验。IndexedDB 提交失败不会发布变更。config/capabilities.ts 集中声明功能差异。
+
+Python 端使用 FastAPI、SQLAlchemy、Pydantic、Alembic 和 openpyxl。Node 端使用 Fastify、Knex、Zod、ExcelJS 和 csv-parse，保留原 JavaScript 业务模块，入口、授权和返回时间规范化使用 TypeScript。两端互不导入、互不调用，分别通过 sqlcipher3 和 better-sqlite3-multiple-ciphers 访问加密库。共享数据库版本表及精度表。Node 通过 file: 依赖使用 shared/domain，前端通过 Vite 直接引用该目录。前端构建不安装后端依赖。
+
+| 能力 | Python / Node 服务 | 离线文件 / IndexedDB |
+| --- | --- | --- |
+| 七个业务页面、账本和账户、负债、快照、收支、历史净值、筛选和图表 | 支持 | 支持 |
+| 统计币种与估值 | 用户或指定账本 | 默认首账本，可在查询中改选 |
+| 身份、共享、成员偏好、归档、审计 | 支持 | 隐藏 |
+| 汇率 | 手动、联网、保留修订 | 手动，修正覆盖旧值 |
+| 语言、主题、金额隐藏 | 支持 | 支持，浏览器可能限制持久化 |
+| 分析模板 | 按用户保存在浏览器 | 当前会话 |
+| 交换和备份 | XLSX、CSV 导入、JSON 导出、数据库备份 | XLSX、加密 WWX、浏览器事务存储 |
+| 月度汇总生效 | 保留实际创建时间 | 从月初起生效 |
+| 终端 | 持续运行 | 构建后退出 |
+
+## 文件模式
+
+single-file.ts 将动态导入并入单个 IIFE，内联 CSS 和脚本，阻止额外分包。Hash 路由适配 file 协议。加密与存储限制见[离线说明](STANDALONE.md)。
+
+- 支持中英文表头及标准字段名。按 `ledger_key` 和 `account_key` 关联数据。快照支持明细行和日期矩阵，空单元格跳过，零余额为实录，负数表示负债。单独的 `Account Snapshots` 矩阵没有账户定义时，按列名创建账户，使用唯一账本或按文件名新建人民币账本。多个账本时必须提供账户定义。
+- 文件限 5 MB，检查 ZIP 目录声明的未压缩总大小不超过 25 MB，每张业务表最多 5000 条，快照按余额条数计。业务表不接受公式和错误单元格。先完整解析校验，再启用工作簿；批量修改只在全部校验通过后替换当前内存数据，预览不替换。
+- Excel 没有归档、授权、汇率修订历史或创建时间等审计信息。按当前五张表的数据重新估值，月度汇总自该月月初起可用于统计。生成文件时保留业务键，将整数金额还原为十进制文本。工作簿及分析模板仅驻留在内存，主题、语言及金额隐藏偏好沿用浏览器本地设置。
+
+### 数据库模式
 
 界面文案维护在 `frontend/src/locales/`，页面通过 Vue I18n 的 `t()` 按键引用，新增文案时同步更新中英文语言包。登录后的语言来自用户资料，登录前优先使用浏览器保存的偏好，其次使用服务端的 `DEFAULT_LANGUAGE`。同一语言设置用于 Element Plus、图表、日期和金额展示。`frontend/src/api-errors.ts` 负责翻译界面可识别的 API 错误，保留 API 和导入导出文件的原有格式。
 
@@ -34,7 +58,7 @@ Vue 3、Vite、TypeScript、Vue I18n、Element Plus、Pinia、Vue Router、Axios
 
 切换统计币种时，趋势图会按各期期末重新折算。当期缺少可用的折算路径时，使用截至所选统计日的最近有效报价估算，并通过总计和各账本的 `estimated` 字段标记。净值变化使用截至对应日期的完整估值。财富总览只汇总可折算的余额，悬停信息显示估值覆盖和估算状态。财务分析的不完整合计显示为空。
 
-快照批量登记和预览 API 都要求每笔提供 `currency`。应用内的币种选择和筛选共用 `/api/currencies/names` 提供的下拉列表，可按代码或当前语言的币种名称搜索。该接口只返回 本地币种表与 Node.js Intl.DisplayNames 提供的名称。币种精度沿用旧版数据，见 `currencies.json`，金额和汇率计算使用 decimal.js，按半偶舍入。`/api/currencies` 提供仅含代码的列表。
+快照批量登记和预览 API 都要求每笔提供 `currency`。应用内的币种选择和筛选共用 `/api/currencies/names` 提供的下拉列表，可按代码或当前语言的币种名称搜索。名称由 Babel 或 Intl.DisplayNames 提供。币种精度沿用旧版数据，见 `currencies.json`，金额和汇率计算使用 Python Decimal 或 decimal.js，按半偶舍入。`/api/currencies` 提供仅含代码的列表。
 
 新建账户时，省略 `currency` 会采用账本统计币种。编辑账户时，省略该字段会沿用当前账户币种。单笔和批量登记默认使用账户币种，编辑已有快照时加载该笔实录币种。历史报表始终按实际快照的币种计算。通过页面修改或删除快照时需要确认。删除后估值沿用最近的有效快照，统计日及以前没有快照时按 0 计入。批量登记预览计算同币种的原币差额，无更早快照时从 0 计算。逐笔财务记录使用自身币种，关联的账户须属于同一账本。
 

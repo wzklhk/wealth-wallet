@@ -1,0 +1,50 @@
+# Use stable field keys for workbook data and field mappings. These labels are for the header row.
+COLUMN_LABELS = {
+    "ledger_key": ("账本键", "Ledger Key"),
+    "account_key": ("账户键", "Account Key"),
+    "ledger_id": ("账本 ID", "Ledger ID"),
+    "name": ("名称", "Name"),
+    "type": ("类型", "Type"),
+    "description": ("说明", "Description"),
+    "base_currency": ("基础币种", "Base Currency"),
+    "quote_currency": ("报价币种", "Quote Currency"),
+    "currency": ("币种", "Currency"),
+    "icon": ("图标", "Icon"),
+    "color": ("颜色", "Color"),
+    "balance_type": ("资产负债属性", "Balance Type"),
+    "institution": ("机构", "Institution"),
+    "sort_order": ("排序", "Sort Order"),
+    "is_investable": ("可投资", "Investable"),
+    "opened_on": ("开户日期", "Opening Date"),
+    "date": ("日期", "Date"),
+    "snapshot_date": ("快照日期", "Snapshot Date"),
+    "balance": ("余额", "Balance"),
+    "notes": ("备注", "Notes"),
+    "rate": ("汇率", "Rate"),
+    "rate_date": ("汇率日期", "Rate Date"),
+    "source": ("来源", "Source"),
+    "record_date": ("记录日期", "Record Date"),
+    "record_type": ("记录类型", "Record Type"),
+    "category": ("分类", "Category"),
+    "amount": ("金额", "Amount"),
+    "granularity": ("记录粒度", "Granularity"),
+    "recorded_income": ("实录收入", "Recorded Income"),
+    "recorded_expense": ("实录支出", "Recorded Expense"),
+    "recorded_investment_pl": ("实录投资损益", "Recorded Investment P&L"),
+    "recorded_savings": ("实录储蓄", "Recorded Savings"),
+    "savings_rate": ("储蓄率", "Savings Rate"),
+    "original": ("原币余额", "Original Balance"),
+    "converted": ("折算余额", "Converted Balance"),
+    "status": ("状态", "Status"),
+    "issue": ("问题", "Issue"),
+    "assets": ("资产", "Assets"),
+    "liabilities": ("负债", "Liabilities"),
+    "net_worth": ("净资产", "Net Worth"),
+    "complete": ("数据完整", "Complete"),
+}
+
+
+def column_aliases(key, mapping):
+    if key in mapping:
+        return (mapping[key],)
+    return tuple(label for label in (key, *COLUMN_LABELS[key]) if label not in mapping.values())

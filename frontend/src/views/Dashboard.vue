@@ -5,7 +5,8 @@ import { useRoute } from 'vue-router'
 import { ArrowUpRight, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { allocationDimensions } from '../analytics-charts'
 import { analyticsQueryFromRoute, analyticsQueryParams, snapshotAnalyticsQuery } from '../analytics-query'
-import { api, errorMessage } from '../api'
+import { errorMessage } from '../api'
+import { walletService as service } from '../services/wallet'
 import { balanceTrendAmount, trendPointStyle, type BalanceKey } from '../balance-trend'
 import { chartPalette as createChartPalette } from '../chart-palette'
 import AnalyticsQueryPanel from '../components/AnalyticsQueryPanel.vue'
@@ -18,7 +19,7 @@ const Chart = defineAsyncComponent(() => import('../components/Chart.vue'))
 const { t } = useI18n()
 const wallet = useWallet()
 const route = useRoute()
-const defaultCurrency = computed(() => wallet.user?.base_currency || 'CNY')
+const defaultCurrency = computed(() => wallet.baseCurrency)
 const draft = ref(analyticsQueryFromRoute(route.query))
 const applied = shallowRef(snapshotAnalyticsQuery(draft.value))
 const expanded = ref(false)
@@ -41,7 +42,7 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    const data = await api.get<Report>('/dashboard', { params: analyticsQueryParams(applied.value) })
+    const data = await service.dashboard<Report>({ params: analyticsQueryParams(applied.value) })
     if (id === request) report.value = data.data
   } catch (err) {
     if (id === request) { error.value = errorMessage(err); report.value = undefined }

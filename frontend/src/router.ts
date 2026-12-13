@@ -1,8 +1,9 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
+import { files } from './config/capabilities'
 const Dashboard = () => import('./views/Dashboard.vue')
 
 export const router = createRouter({
-  history: createWebHistory(),
+  history: files ? createWebHashHistory() : createWebHistory(),
   routes: [
     { path: '/', component: Dashboard },
     { path: '/ledgers', component: () => import('./views/Ledgers.vue') },
