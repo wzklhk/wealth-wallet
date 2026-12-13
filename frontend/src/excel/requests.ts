@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js'
-import { check, currencies, money, show } from '../../../shared/domain/common.js'
+import { check, currencies, groupBy, money, show } from '../../../shared/domain/common.js'
 import { batch } from '../../../shared/domain/schemas.js'
 import { calculateReport, reportRange, valuation } from '../../../shared/domain/report-engine.js'
 import { account, find, ledger, rate, record, remove, snapshot, type WalletData } from './model'
@@ -34,8 +34,8 @@ function reportData(data: WalletData, query: Query, end: string) {
   const quotes = data.rates.filter(r => r.rate_date <= end).sort((a, b) => a.rate_date.localeCompare(b.rate_date))
   const balances = data.snapshots.filter(r => accountIds.has(r.account_id) && r.snapshot_date <= end)
     .sort((a, b) => a.snapshot_date.localeCompare(b.snapshot_date))
-  return { ledgers, accounts, records, quotes, snapshots: Map.groupBy(balances, r => r.account_id),
-    quotesByDay: Map.groupBy(quotes, r => r.rate_date) }
+  return { ledgers, accounts, records, quotes, snapshots: groupBy(balances, r => r.account_id),
+    quotesByDay: groupBy(quotes, r => r.rate_date) }
 }
 
 function latest(data: WalletData, accountId: number, before?: string) {

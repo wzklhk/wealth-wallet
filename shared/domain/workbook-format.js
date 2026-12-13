@@ -1,5 +1,5 @@
 import Excel from 'exceljs'
-import { check, iso } from './common.js'
+import { check, groupBy, iso } from './common.js'
 import * as s from './schemas.js'
 import labels from './headers.json' with { type: 'json' }
 
@@ -55,7 +55,7 @@ export const reports = {
 }
 const text = (value) => String(value ?? '').trim()
 function columns(accounts) {
-  const groups = Map.groupBy(accounts, (a) => text(a.name))
+  const groups = groupBy(accounts, (a) => text(a.name))
   const used = new Set(groups.keys()),
     result = new Map()
   for (const a of accounts) {

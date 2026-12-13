@@ -2,7 +2,6 @@ import type en from './en'
 
 export default {
   local: {
-    overwrite: "保存会覆盖原工作簿，只保留五张业务表，移除报表及自定义格式。确认覆盖？",
     encrypt: "加密备份",
     unlock: "解锁",
     password: "文件口令",
@@ -19,7 +18,7 @@ export default {
     erase: "确定清空当前浏览器中的钱包？请先备份。",
     restore: "导入恢复",
     replace: "将用所选文件替换当前钱包，请先备份。继续吗？",
-    plain: "将导出未加密的 Excel 副本，继续吗？",
+    plain: "另存为的 Excel 文件不加密，确定继续吗？",
   },
   excel: {
     title: "离线财富钱包",
@@ -28,11 +27,15 @@ export default {
     privacy: "无需登录，文件不会上传",
     open: "打开 .xlsx 或 .wwx",
     create: "新建钱包",
-    note: "Excel 只保存五张业务表，额外的工作表和格式不会保留。首次保存请选新文件。",
+    note: "「保存」会覆盖当前文件，只保留五张业务表。要保留原文件和自定义格式，请使用「另存为」。",
     invalid: "无法读取文件，请选择有效的财富钱包 .xlsx 工作簿。",
-    save: "保存 Excel",
+    emptyFile: "这个文件是 0 字节，没有可读取的数据。请从仍打开的钱包重新导出，或选择其他备份。",
+    emptyOutput: "未生成文件内容，保存已停止。请保持页面打开并重试。",
+    cannotWrite: "无法写入文件。请检查写入权限、关闭占用文件的程序，或用「另存为」选择其他位置。",
+    incomplete: "写入后的文件大小不符，保存未完成。请保持页面打开并另存为。",
+    copyFailed: "未能写入所选位置。可以重试或改用浏览器下载。",
+    downloadInstead: "改用下载",
     saveAs: "另存为",
-    download: "导出 Excel 副本",
     ledgers: "先新建账本，再添加账户、登记余额。总览默认使用首个账本的统计币种。",
     applied: "余额已更新。",
     pending: "请先保存本次批量登记的余额。",

@@ -77,6 +77,7 @@ function validateSize(bytes: Uint8Array) {
 
 export async function openWorkbook(file: File) {
   if (!/\.xlsx$/i.test(file.name)) throw Error(i18n.global.t('excel.invalid'))
+  if (!file.size) throw Error(i18n.global.t('excel.emptyFile'))
   let rows: Entry[]
   try {
     check(file.size <= 5_000_000, 413, 'Upload exceeds 5 MB')

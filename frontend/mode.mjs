@@ -4,7 +4,7 @@ import { parseEnv } from 'node:util'
 
 export const root = resolve(import.meta.dirname, '..')
 const envPath = resolve(root, '.env')
-export function runtime(overrides = process.env) {
+export function runtime(overrides = process.env, { dev = false } = {}) {
   const env = { ...(existsSync(envPath) && parseEnv(readFileSync(envPath, 'utf8'))), ...overrides }
   const choose = (name, fallback, values) => {
     const value = env[name] ?? fallback
@@ -19,6 +19,22 @@ export function runtime(overrides = process.env) {
   const legacy = env.APP_MODE === undefined && flag('VITE_EXCEL_MODE')
   const local = choose('APP_MODE', legacy ? 'standalone' : 'server', ['server', 'standalone']) === 'standalone'
   const open = flag('AUTO_OPEN_BROWSER')
+  const host = (key, fallback) => {
+    const h = env[key] ?? fallback
+    if (!/^[a-z0-9][a-z0-9.-]*$/i.test(h)) throw Error('Invalid ' + key)
+    return h
+  }
+  const port = (key, fallback) => {
+    const p = env[key] ?? fallback
+    if (!/^\d+$/.test(p) || +p < 1 || +p > 65535) throw Error('Invalid ' + key)
+    return +p
+  }
+  const address = (h, p) => 'http://' + (h === '0.0.0.0' ? '127.0.0.1' : h) + ':' + p
+  function frontendAddress() {
+    const frontHost = host('FRONTEND_HOST', env.APP_HOST ?? '127.0.0.1')
+    const frontPort = port('FRONTEND_PORT', env.APP_PORT ?? 8888)
+    return { frontHost, frontPort, web: address(frontHost, frontPort) }
+  }
   if (local) {
     const storage = choose('STANDALONE_STORAGE', 'file', ['file', 'indexeddb'])
     const outDir = resolve(root, env.STANDALONE_OUTPUT_DIR ?? 'dist/standalone')
@@ -35,26 +51,14 @@ export function runtime(overrides = process.env) {
     if (existsSync(page) && !readFileSync(page, 'utf8').includes('data-wallet-standalone') &&
         !readFileSync(page, 'utf8').includes('<title>财富钱包</title>'))
       throw Error('STANDALONE_OUTPUT_DIR already contains a different index.html')
-    return { local, storage, outDir, open }
-  }
-  const host = (key, fallback) => {
-    const h = env[key] ?? fallback
-    if (!/^[a-z0-9][a-z0-9.-]*$/i.test(h)) throw Error('Invalid ' + key)
-    return h
-  }
-  const port = (key, fallback) => {
-    const p = env[key] ?? fallback
-    if (!/^\d+$/.test(p) || +p < 1 || +p > 65535) throw Error('Invalid ' + key)
-    return +p
+    return { local, storage, outDir, open, ...(dev && frontendAddress()) }
   }
   const backend = choose('BACKEND_TYPE', env.APP_MODE === undefined && env.VITE_EXCEL_MODE === 'false' ? 'node' : 'python', ['python', 'node'])
   const environment = choose('APP_ENV', 'production', ['development', 'production', 'local', 'server'])
-  const frontHost = host('FRONTEND_HOST', env.APP_HOST ?? '127.0.0.1')
-  const frontPort = port('FRONTEND_PORT', env.APP_PORT ?? 8888)
+  const { frontHost, frontPort, web } = frontendAddress()
   const backHost = host('BACKEND_HOST', '127.0.0.1')
   const backPort = port('BACKEND_PORT', 8000)
   if (frontPort === backPort) throw Error('FRONTEND_PORT and BACKEND_PORT must differ')
-  const address = (h, p) => 'http://' + (h === '0.0.0.0' ? '127.0.0.1' : h) + ':' + p
   const api = env.API_BASE_URL ?? address(backHost, backPort) + '/api'
   if (!URL.canParse(api) || !/^https?:\/\/[^@/?#]+\/api\/?$/.test(api)) throw Error('Invalid API_BASE_URL (expected http[s]://host[:port]/api)')
   flag('SQLITE_ENCRYPTION', 'true')
@@ -75,5 +79,5 @@ export function runtime(overrides = process.env) {
   if (env.MIGRATION_DATABASE_URL && target(env.MIGRATION_DATABASE_URL) !== db)
     throw Error('MIGRATION_DATABASE_URL must reference the same database')
   return { local, open, backend, environment, frontHost, frontPort, backHost, backPort, api,
-    web: address(frontHost, frontPort), outDir: resolve(root, 'dist/server') }
+    web, outDir: resolve(root, 'dist/server') }
 }

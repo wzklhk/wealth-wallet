@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js'
-import { check, major, show, pick, monthEnd, monthStart, shift, today } from './common.js'
+import { check, groupBy, major, show, pick, monthEnd, monthStart, shift, today } from './common.js'
 
 const D = Decimal
 const fx = Decimal.clone({ precision: 64, rounding: Decimal.ROUND_HALF_EVEN })
@@ -162,7 +162,7 @@ export function valuation(data, day, code, lookup = rates(data, day, false), fal
     }
     rows.push(row)
   }
-  const groups = Map.groupBy(rows, (r) => r.ledger_id)
+  const groups = groupBy(rows, (r) => r.ledger_id)
   return {
     date: day,
     currency: code,
@@ -269,7 +269,7 @@ function allocations(report, shares = false) {
   }
   const output = {}
   for (const [dimension, group] of Object.entries(dimensions)) {
-    output[dimension] = [...Map.groupBy(assets, group)].map(([name, rows]) => {
+    output[dimension] = [...groupBy(assets, group)].map(([name, rows]) => {
       const amount = rows.every((r) => r.converted !== null)
         ? show(
             rows.reduce((v, r) => v.add(r.converted), new D(0)),

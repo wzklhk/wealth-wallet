@@ -1,4 +1,5 @@
 import { writeFile } from './workbook'
+import { i18n } from '../i18n'
 
 const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) =>
@@ -26,7 +27,7 @@ function download(name: string, bytes: Uint8Array<ArrayBuffer>) {
 
 function unavailable(error: unknown) {
   return error instanceof DOMException &&
-    ['NotAllowedError', 'SecurityError', 'NoModificationAllowedError', 'NotFoundError'].includes(error.name)
+    ['NotAllowedError', 'SecurityError', 'NoModificationAllowedError', 'NotFoundError', 'NotReadableError'].includes(error.name)
 }
 
 interface SaveOptions {
@@ -36,31 +37,43 @@ interface SaveOptions {
   pick?: ReturnType<typeof browserPicker>
 }
 
+type WritableHandle = FileSystemFileHandle & {
+  requestPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>
+}
+
+export class FileWriteError extends Error {}
+
 export async function saveExcel({ name, encode, target, pick }: SaveOptions, downloadCopy = download) {
-  let fallback = false
-  if (!target && pick) {
+  // Both permission requests and pickers must run directly from the user gesture.
+  if (target) {
+    const handle = target as WritableHandle
+    if (handle.requestPermission && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      throw Error(i18n.global.t('excel.cannotWrite'))
+    }
+  } else if (pick) {
     try {
       target = await pick(name)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return { kind: 'cancelled' } as const
       if (!unavailable(error)) throw error
-      fallback = true
+      // No destination was selected. Save As can use one browser download instead.
     }
   }
-  // Generate once. Only file access failures should switch the destination to a download.
   const bytes = await encode()
-  if (target) {
-    try {
-      await writeFile(target, bytes, /\.wwx$/i.test(name))
-      return { kind: 'written', target } as const
-    } catch (error) {
-      if (!unavailable(error)) throw error
-      fallback = true
-    }
+  if (!bytes.byteLength) throw Error(i18n.global.t('excel.emptyOutput'))
+  if (!target) {
+    downloadCopy(name, bytes)
+    return { kind: 'downloaded', filename: name } as const
   }
-  const filename = target?.name ?? name
-  downloadCopy(filename, bytes)
-  return { kind: fallback ? 'fallback' : 'downloaded', filename } as const
+  // Once a target exists, never follow a failed write with another save dialog.
+  try {
+    await writeFile(target, bytes, /\.wwx$/i.test(name))
+    if ((await target.getFile()).size !== bytes.byteLength) throw new FileWriteError(i18n.global.t('excel.incomplete'))
+    return { kind: 'written', target } as const
+  } catch (error) {
+    if (unavailable(error)) throw new FileWriteError(i18n.global.t('excel.cannotWrite'))
+    throw error
+  }
 }
 
 type OpenPicker = (options: {multiple: false; types: {description: string; accept: Record<string, string[]>}[]}) =>

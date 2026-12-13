@@ -10,6 +10,16 @@ test('no server validation for standalone',()=>{
   assert.equal(runtime({APP_MODE:'standalone',BACKEND_TYPE:'bad',BACKEND_PORT:'bad',
     SQLITE_ENCRYPTION:'bad',DATABASE_URL:'bad',STANDALONE_STORAGE:'indexeddb'}).storage,'indexeddb')
 })
+test('standalone dev uses the frontend address and ignores backend settings',()=>{
+  const env = { APP_MODE:'standalone', FRONTEND_HOST:'127.0.0.1', FRONTEND_PORT:'9108',
+    BACKEND_PORT:'9108', DATABASE_URL:'bad', BACKEND_TYPE:'bad', AUTO_OPEN_BROWSER:'false' }
+  const cfg = runtime(env, { dev:true })
+  assert.equal(cfg.web,'http://127.0.0.1:9108')
+  assert.equal(cfg.api,undefined)
+  assert.equal(cfg.open,false)
+  assert.throws(()=>runtime({...env, FRONTEND_PORT:'0'}, { dev:true }), /FRONTEND_PORT/)
+  assert.equal(runtime({...env, FRONTEND_PORT:'0'}).web,undefined)
+})
 test('fail closed on invalid settings',()=>{
   for(const [name,value] of Object.entries({APP_MODE:'auto',BACKEND_TYPE:'java',APP_ENV:'staging',
     FRONTEND_PORT:'0',BACKEND_PORT:'12.3',API_BASE_URL:'ftp://example.com/api',DATABASE_URL:'foo',

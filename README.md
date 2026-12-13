@@ -18,7 +18,7 @@
 
 ## 离线使用
 
-默认 STANDALONE_STORAGE=file，打开 .xlsx、.wwx 或新建钱包。先保存表单，再保存文件。下载副本后请核对下载记录。Excel 为明文，使用「加密备份」生成带口令的 .wwx。STANDALONE_STORAGE=indexeddb 会在本浏览器自动保存，仍需定期导出。离线构建完成后终端可关闭，单个 HTML 可复制到其他计算机。详见[离线指南](docs/STANDALONE.md)。
+默认 STANDALONE_STORAGE=file，打开 .xlsx、.wwx 或新建钱包。先保存表单，再保存文件。新建钱包第一次点「保存」时选择位置，此后直接写回当前文件。「另存为」每次都选择位置并在成功后切换到新文件。浏览器不支持原地写入时会下载副本。Excel 为明文，使用「加密备份」生成带口令的 .wwx。STANDALONE_STORAGE=indexeddb 会在本浏览器自动保存，仍需定期导出。离线构建完成后终端可关闭，单个 HTML 可复制到其他计算机。详见[离线指南](docs/STANDALONE.md)。
 
 ## 目录与命令
 
@@ -39,7 +39,7 @@ data/、backups/         默认数据库和备份（按需生成）
 | default 或无参数 | 检查端口和依赖、迁移、构建并运行 | 构建、检查、退出 |
 | build | 只构建生产前端 | 同上 |
 | start | 使用已有生产构建 | 同上 |
-| dev | 启动 API 与 Vite 前端热更新 | 同上 |
+| dev | 启动 API 与 Vite 前端热更新 | 仅启动 Vue / Vite 热更新，默认 http://127.0.0.1:8888 |
 | test | 所选后端与前端测试 | 仅前端测试 |
 | migrate / demo | 升级数据库 / 对已迁移空库显式生成示例 | 拒绝数据库操作 |
 | help | 显示命令 | 显示命令 |

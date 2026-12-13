@@ -1,7 +1,7 @@
 import { chromium, firefox } from 'playwright'
 import { pathToFileURL } from 'node:url'
 import { resolve, join } from 'node:path'
-import { mkdtempSync,copyFileSync,existsSync } from 'node:fs'
+import { mkdtempSync,copyFileSync,existsSync,statSync,readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 
@@ -40,6 +40,10 @@ for (const channel of ['chrome','msedge','firefox']) {
       }
       const upload=path=>el('input[type=file]').setInputFiles(path)
       try {
+        if (mode === 'file') await page.addInitScript(() => {
+          window.showOpenFilePicker = window.showSaveFilePicker = undefined
+          delete Map.groupBy
+        })
         await page.goto(pathToFileURL(resolve(mode==='file'?moved:indexed)).href)
         await click('.auth-form .auth-submit.secondary')
         await click('.page-heading button.primary')
@@ -62,11 +66,83 @@ for (const channel of ['chrome','msedge','firefox']) {
         await el('.snapshot-card').waitFor()
         for(const path of ['finance','analytics','settings','','ledgers']) await route(path)
         if(mode==='file'){
-          const xlsx = page.waitForEvent('download').catch(e => {errors.push(e.message)})
-          await click('.file-actions button[aria-label="导出 Excel 副本"]')
-          await (await xlsx).saveAs(join(dir,channel+'.xlsx'))
-          if(channel==='chrome' && exchange)await (await xlsx).saveAs(join(exchange,'standalone.xlsx'))
-          // Exercise fallback independently of native save dialogs.
+          const downloads = []
+          page.on('download', item => downloads.push(item))
+          const fileButton = name => page.locator('.file-actions').getByRole('button',{name,exact:true})
+          assert.equal(await fileButton('导出 Excel 副本').count(),0)
+          assert.equal(await fileButton('保存').count(),1)
+          const [saved] = await Promise.all([
+            page.waitForEvent('download'), fileButton('保存').click(),
+          ])
+          const path = join(dir,channel+'-saved.xlsx')
+          await saved.saveAs(path)
+          assert.ok(statSync(path).size > 0)
+          await el('.file-actions [role=status]').waitFor()
+          await click('.download-notice button')
+          await el('.file-actions [role=status]').waitFor({state:'hidden'})
+          assert.equal(downloads.length,1)
+          await click('.file-actions button[aria-label="关闭钱包"]')
+          const [chooser] = await Promise.all([
+            page.waitForEvent('filechooser'), click('.auth-form .auth-submit.primary'),
+          ])
+          await chooser.setFiles(path)
+          await route('snapshots')
+          assert.match(await el('.snapshot-card').innerText(),/-[¥￥]?123\.45/)
+          if(channel==='chrome' && exchange)await saved.saveAs(join(exchange,'standalone.xlsx'))
+          await fileButton('关闭钱包').click()
+          // Exercise the native picker contract without touching user files.
+          await page.evaluate(bytes => {
+            const writes = []
+            function handle(name) {
+              let file = new File([new Uint8Array(bytes)],name)
+              return {
+                name, getFile: async () => file,
+                requestPermission: async ({mode}) => mode === 'readwrite' ? 'granted' : 'denied',
+                createWritable: async () => {
+                  let data
+                  return {
+                    write: async value => { data = value },
+                    close: async () => { file = new File([data],name); writes.push(name) },
+                  }
+                },
+              }
+            }
+            const a = handle('A.xlsx'), b = handle('B.xlsx'), first = handle('First.xlsx')
+            window.fileTest = {writes, picks:0}
+            window.showOpenFilePicker = async () => [a]
+            window.showSaveFilePicker = async () => window.fileTest.picks++ === 0 ? first : b
+          }, Array.from(readFileSync(path)))
+          const saveFile = async label => {
+            await fileButton(label).click()
+            await el('.file-actions button.primary:enabled').waitFor()
+          }
+          await click('.auth-form .auth-submit.secondary')
+          await saveFile('保存')
+          assert.equal(await el('.filename').innerText(),'First.xlsx')
+          await saveFile('保存')
+          assert.deepEqual(await page.evaluate(()=>window.fileTest),{writes:['First.xlsx','First.xlsx'],picks:1})
+          await fileButton('关闭钱包').click()
+          await page.evaluate(()=>{ window.fileTest.writes.length = 0 })
+          await click('.auth-form .auth-submit.primary')
+          await saveFile('保存')
+          assert.deepEqual(await page.evaluate(()=>window.fileTest),{writes:['A.xlsx'],picks:1})
+          await saveFile('另存为')
+          assert.equal(await el('.filename').innerText(),'B.xlsx')
+          await saveFile('保存')
+          assert.deepEqual(await page.evaluate(()=>window.fileTest),{writes:['A.xlsx','B.xlsx','B.xlsx'],picks:2})
+          await page.evaluate(()=>{
+            window.showSaveFilePicker = async () => ({
+              name:'blocked.xlsx',
+              createWritable: async () => { throw new DOMException('Denied','NotAllowedError') },
+            })
+          })
+          await saveFile('另存为')
+          await page.getByRole('button',{name:'改用下载'}).waitFor()
+          assert.equal(await el('.filename').innerText(),'B.xlsx')
+          assert.equal(downloads.length,1)
+          await saveFile('保存')
+          assert.deepEqual(await page.evaluate(()=>window.fileTest.writes),['A.xlsx','B.xlsx','B.xlsx','B.xlsx'])
+          await page.getByRole('button',{name:'改用下载'}).waitFor({state:'hidden'})
           await page.evaluate(()=>{ window.showSaveFilePicker=undefined })
           const encrypted = page.waitForEvent('download').catch(e => {errors.push(e.message)})
           await page.getByRole('button',{name:'加密备份'}).click()

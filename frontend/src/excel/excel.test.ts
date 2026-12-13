@@ -24,7 +24,50 @@ async function fixture() {
 }
 
 describe('Excel file mode', () => {
-  it('downloads the generated workbook when createWritable is denied, without marking it saved', async () => {
+  it('opens, reports and saves duplicate account columns without native Map.groupBy', async () => {
+    const native = Map.groupBy
+    try {
+      Reflect.deleteProperty(Map, 'groupBy')
+      const { current, api, reset } = await fixture()
+      await api.post('/snapshots/batch', { items: [first, second] })
+      const snapshot = current.value!
+      reset(await openWorkbook(file(await saveWorkbook(snapshot, 'zh-CN'))))
+      expect(current.value).toEqual(snapshot)
+      const report = await api.get<Report>('/dashboard', { params: { day: second.snapshot_date } })
+      expect(report.data.accounts.map(a => a.status)).toEqual(['CARRIED_FORWARD', 'UPDATED', 'MISSING'])
+    } finally {
+      Object.defineProperty(Map, 'groupBy', { value: native, configurable: true, writable: true })
+    }
+  })
+
+  it('picks immediately and never writes a failed or empty export', async () => {
+    const createWritable = vi.fn()
+    const pick = vi.fn().mockResolvedValue({ name: 'new.xlsx', createWritable })
+    const download = vi.fn()
+    const encode = vi.fn().mockRejectedValueOnce(Error('Failed export')).mockResolvedValueOnce(new Uint8Array())
+    const options = { name: 'wallet.xlsx', encode, pick }
+    const saving = saveExcel(options, download)
+    expect(pick).toHaveBeenCalledExactlyOnceWith('wallet.xlsx')
+    expect(encode).not.toHaveBeenCalled()
+    await expect(saving).rejects.toThrow('Failed export')
+    await expect(saveExcel(options, download)).rejects.toThrow(/未生成/)
+    expect(createWritable).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    await expect(openWorkbook(file(new Uint8Array()))).rejects.toThrow(/0 字节/)
+  })
+
+  it('reports an incomplete write without opening another dialog', async () => {
+    const writer = { write: vi.fn(), close: vi.fn() }
+    const target = { name: 'chosen.xlsx', createWritable: async () => writer,
+      getFile: async () => file(new Uint8Array()) } as unknown as FileSystemFileHandle
+    const encode = vi.fn(() => saveWorkbook(emptyWallet(), 'zh-CN'))
+    const download = vi.fn()
+    await expect(saveExcel({ name: target.name, encode, target }, download)).rejects.toThrow(/文件大小不符/)
+    expect(encode).toHaveBeenCalledOnce()
+    expect(download).not.toHaveBeenCalled()
+  })
+
+  it('never starts a second save when the chosen destination rejects writes', async () => {
     const { current, dirty, api, markSaved } = await fixture()
     const snapshot = current.value!
     const encode = vi.fn(() => saveWorkbook(snapshot, 'zh-CN'))
@@ -33,11 +76,10 @@ describe('Excel file mode', () => {
       createWritable: vi.fn().mockRejectedValue(new DOMException('The request is not allowed', 'NotAllowedError')),
     } as unknown as FileSystemFileHandle
     const download = vi.fn()
-    const result = await saveExcel({ name: 'wallet.xlsx', pick: async () => target, encode }, download)
-    expect(result).toEqual({ kind: 'fallback', filename: 'chosen.xlsx' })
+    await expect(saveExcel({ name: 'wallet.xlsx', pick: async () => target, encode }, download))
+      .rejects.toThrow(/无法写入文件/)
     expect(encode).toHaveBeenCalledOnce()
-    expect(download).toHaveBeenCalledExactlyOnceWith('chosen.xlsx', await encode.mock.results[0].value)
-    expect(await openWorkbook(file(download.mock.calls[0][1]))).toEqual(snapshot)
+    expect(download).not.toHaveBeenCalled()
     expect(dirty.value).toBe(true)
     await api.post('/snapshots', first)
     markSaved(snapshot)
@@ -53,15 +95,28 @@ describe('Excel file mode', () => {
     expect(await saveExcel(options, download)).toEqual({ kind: 'cancelled' })
     expect(encode).not.toHaveBeenCalled()
     expect(download).not.toHaveBeenCalled()
-    expect(await saveExcel(options, download)).toMatchObject({ kind: 'fallback' })
+    expect(await saveExcel(options, download)).toMatchObject({ kind: 'downloaded' })
     expect(await saveExcel({ ...options, pick: undefined }, download)).toMatchObject({ kind: 'downloaded' })
     expect(download).toHaveBeenCalledTimes(2)
   })
 
-  it('reuses a chosen handle, falls back if revoked and surfaces unrelated errors', async () => {
+  it('requests write access before encoding and never repicks on denial', async () => {
+    const requestPermission = vi.fn().mockResolvedValue('denied')
+    const target = { name: 'A.xlsx', requestPermission } as unknown as FileSystemFileHandle
+    const encode = vi.fn()
+    const pick = vi.fn()
+    const download = vi.fn()
+    await expect(saveExcel({ name: target.name, target, encode, pick }, download)).rejects.toThrow(/写入权限/)
+    expect(requestPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' })
+    expect(encode).not.toHaveBeenCalled()
+    expect(pick).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+  })
+
+  it('reuses a chosen handle and surfaces failures without downloading', async () => {
     const writer = { write: vi.fn(), close: vi.fn(), abort: vi.fn().mockResolvedValue(undefined) }
     const createWritable = vi.fn().mockResolvedValue(writer)
-    const target = { name: 'chosen.xlsx', createWritable } as unknown as FileSystemFileHandle
+    const target = { name: 'chosen.xlsx', createWritable, getFile: async () => file(new Uint8Array([1])) } as unknown as FileSystemFileHandle
     const encode = vi.fn(async () => new Uint8Array([1]))
     const download = vi.fn()
     const options = { name: target.name, target, encode, pick: vi.fn() }
@@ -74,8 +129,8 @@ describe('Excel file mode', () => {
     await expect(saveExcel(options, download)).rejects.toThrow('Encoding failed')
     expect(download).not.toHaveBeenCalled()
     createWritable.mockRejectedValueOnce(new DOMException('Revoked', 'NotAllowedError'))
-    expect(await saveExcel(options, download)).toMatchObject({ kind: 'fallback' })
-    expect(download).toHaveBeenCalledOnce()
+    await expect(saveExcel(options, download)).rejects.toThrow(/写入权限/)
+    expect(download).not.toHaveBeenCalled()
   })
 
   it('commits a file handle only on success and aborts a failed write', async () => {

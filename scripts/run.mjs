@@ -109,12 +109,22 @@ async function main() {
       (args.length && command !== 'demo')) throw Error(usage)
   const [major,minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
-  const cfg = runtime()
+  const cfg = runtime(process.env, { dev: command === 'dev' })
   const page = resolve(cfg.outDir,'index.html')
   if (cfg.local) {
     if (['migrate','demo'].includes(command)) throw Error('Database commands require APP_MODE=server')
     dependencies('frontend')
     if (command === 'test') return npm('frontend','test')
+    if (command === 'dev') {
+      const { frontend } = await import('../frontend/run.mjs')
+      const web = await frontend(cfg, true)
+      const stop = () => web.close()
+      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop)
+      if (process.send) process.once('disconnect', stop)
+      console.log('Wealth Wallet · Standalone (Vite)\nFrontend ' + cfg.web)
+      if (cfg.open) open(cfg.web)
+      return
+    }
     npm('frontend','run','build')
     const html = readFileSync(page,'utf8')
     if (!html.includes('<style>') || !html.includes('<script>') || /<script[^>]*\bsrc=|<link\b[^>]*href=/i.test(html))

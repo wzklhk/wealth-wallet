@@ -18,6 +18,23 @@ export class Preview extends Error {
   }
 }
 export const pick = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k]]))
+// Standalone wallets also run in browsers that predate Map.groupBy.
+/**
+ * @template T, K
+ * @param {Iterable<T>} rows
+ * @param {(row: T) => K} keyOf
+ * @returns {Map<K, T[]>}
+ */
+export function groupBy(rows, keyOf) {
+  const groups = new Map()
+  for (const row of rows) {
+    const key = keyOf(row)
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return groups
+}
 export const today = () => new Date().toLocaleDateString('sv-SE')
 export const iso = (date) => date.toISOString().slice(0, 10)
 export const shift = (day, n) => iso(new Date(Date.parse(day) + n * 86400000))
