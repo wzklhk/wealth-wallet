@@ -26,5 +26,5 @@
   },
   "amount": "major-unit decimal text",
   "date": "YYYY-MM-DD",
-  "encryptedEnvelope": "WWX"
+  "encryptedEnvelope": "MS-OFFCRYPTO Agile Encryption"
 }

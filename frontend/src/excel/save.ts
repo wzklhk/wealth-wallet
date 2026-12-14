@@ -5,16 +5,16 @@ const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) =>
   Promise<FileSystemFileHandle>
 
-export function browserPicker(encrypted = false) {
+export function browserPicker() {
   const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker
   if (!picker) return
   return (suggestedName: string) => picker.call(window, {
-    suggestedName, types: encrypted ? [{description:'Wealth Wallet', accept:{'application/octet-stream':['.wwx']}}] : [{ description: 'Excel', accept: { [mime]: ['.xlsx'] } }],
+    suggestedName, types: [{ description: 'Excel', accept: { [mime]: ['.xlsx'] } }],
   })
 }
 
 function download(name: string, bytes: Uint8Array<ArrayBuffer>) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: /\.wwx$/i.test(name) ? 'application/octet-stream' : mime }))
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }))
   try {
     const link = document.createElement('a')
     link.href = url
@@ -25,7 +25,7 @@ function download(name: string, bytes: Uint8Array<ArrayBuffer>) {
   }
 }
 
-function unavailable(error: unknown) {
+function unavailable(error: unknown): error is DOMException {
   return error instanceof DOMException &&
     ['NotAllowedError', 'SecurityError', 'NoModificationAllowedError', 'NotFoundError', 'NotReadableError'].includes(error.name)
 }
@@ -44,6 +44,7 @@ type WritableHandle = FileSystemFileHandle & {
 export class FileWriteError extends Error {}
 
 export async function saveExcel({ name, encode, target, pick }: SaveOptions, downloadCopy = download) {
+  if (!/\.xlsx$/i.test(name)) throw Error(i18n.global.t('excel.invalid'))
   // Both permission requests and pickers must run directly from the user gesture.
   if (target) {
     const handle = target as WritableHandle
@@ -67,7 +68,7 @@ export async function saveExcel({ name, encode, target, pick }: SaveOptions, dow
   }
   // Once a target exists, never follow a failed write with another save dialog.
   try {
-    await writeFile(target, bytes, /\.wwx$/i.test(name))
+    await writeFile(target, bytes)
     if ((await target.getFile()).size !== bytes.byteLength) throw new FileWriteError(i18n.global.t('excel.incomplete'))
     return { kind: 'written', target } as const
   } catch (error) {
@@ -78,6 +79,8 @@ export async function saveExcel({ name, encode, target, pick }: SaveOptions, dow
 
 type OpenPicker = (options: {multiple: false; types: {description: string; accept: Record<string, string[]>}[]}) =>
   Promise<FileSystemFileHandle[]>
+export class FileOpenError extends Error {}
+
 export async function chooseWallet(input:HTMLInputElement) {
   const open = (window as Window & {showOpenFilePicker?: OpenPicker}).showOpenFilePicker
   if (!open) return input.click()
@@ -85,10 +88,12 @@ export async function chooseWallet(input:HTMLInputElement) {
     const [handle] = await open.call(window, {
       multiple:false, types:[{description:'Wealth Wallet',accept:{[mime]:['.xlsx'],'application/octet-stream':['.wwx']}}],
     })
+    if (!handle) return
     return {handle, file:await handle.getFile()}
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
     if (!unavailable(error)) throw error
-    input.click()
+    // The browser may have already shown its picker. Only the user can start a second one.
+    throw new FileOpenError(i18n.global.t('excel.cannotOpen', { reason: error.name }))
   }
 }

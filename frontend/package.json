@@ -19,6 +19,7 @@
     "exceljs": "^4.4.0",
     "fflate": "^0.8.4",
     "lucide-vue-next": "^0.468.0",
+    "ooxml-encryption": "1.0.0",
     "pinia": "^3.0.2",
     "vue": "^3.5.13",
     "vue-i18n": "^11.4.27",

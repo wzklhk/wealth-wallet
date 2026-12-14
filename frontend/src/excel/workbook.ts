@@ -107,8 +107,8 @@ export async function saveWorkbook(data: WalletData, language: Language) {
   return bytes
 }
 
-export async function writeFile(target: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>, encrypted = false) {
-  if (!(encrypted ? /\.wwx$/i : /\.xlsx$/i).test(target.name)) throw Error(i18n.global.t('excel.invalid'))
+export async function writeFile(target: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>) {
+  if (!/\.xlsx$/i.test(target.name)) throw Error(i18n.global.t('excel.invalid'))
   const writer = await target.createWritable()
   try {
     await writer.write(bytes)

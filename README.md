@@ -2,6 +2,10 @@
 
 同一套 Vue 页面可连接 FastAPI 或 Fastify，也可直接在浏览器中离线使用。账本以余额快照为核心，支持多币种、资产负债、历史净值与收支分析。
 
+[在线打开文件版](https://wzklhk.github.io/wealth-wallet/) · [下载离线版](https://github.com/wzklhk/wealth-wallet/releases/latest/download/wealth-wallet.html)
+
+文件版在浏览器本地读取和保存工作簿，无需登录，账本不会上传到 GitHub。需要断网使用时，下载 HTML 后双击打开。
+
 ## 快速启动
 
 在项目根目录修改 `.env`。首次安装可参考 [.env.example](.env.example)，升级时只合并需要的键，保留已有数据库地址和密码。Windows 运行 `.\run.ps1`，Linux 或 macOS 运行 `bash run.sh`。无需额外的模式参数。
@@ -18,7 +22,7 @@
 
 ## 离线使用
 
-默认 STANDALONE_STORAGE=file，打开 .xlsx、.wwx 或新建钱包。先保存表单，再保存文件。新建钱包第一次点「保存」时选择位置，此后直接写回当前文件。「另存为」每次都选择位置并在成功后切换到新文件。浏览器不支持原地写入时会下载副本。Excel 为明文，使用「加密备份」生成带口令的 .wwx。STANDALONE_STORAGE=indexeddb 会在本浏览器自动保存，仍需定期导出。离线构建完成后终端可关闭，单个 HTML 可复制到其他计算机。详见[离线指南](docs/STANDALONE.md)。
+默认 STANDALONE_STORAGE=file，打开 .xlsx 或新建钱包。先保存表单，再保存文件。新建钱包第一次点「保存」时选择位置，此后直接写回当前文件。「加密保存」生成可在 Excel 中输入密码打开的 .xlsx，后续「保存」沿用密码。「另存为」生成明文 .xlsx 并切换到新文件。旧 .wwx 仍可打开，保存时会转为加密 .xlsx。浏览器不支持原地写入时会下载副本。STANDALONE_STORAGE=indexeddb 会在本浏览器自动保存，仍需定期导出。离线构建完成后终端可关闭，单个 HTML 可复制到其他计算机。详见[离线指南](docs/STANDALONE.md)。
 
 ## 目录与命令
 

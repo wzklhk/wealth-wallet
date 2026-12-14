@@ -4,7 +4,7 @@ import type { Report } from '../types'
 import { describe, expect, it, vi } from 'vitest'
 import { readWorkbook, workbook } from '../../../shared/domain/workbook-format.js'
 import { emptyWallet } from './model'
-import { saveExcel } from './save'
+import { chooseWallet, FileOpenError, saveExcel } from './save'
 import { createSession } from './session'
 import { openWorkbook, saveWorkbook, writeFile } from './workbook'
 
@@ -38,6 +38,27 @@ describe('Excel file mode', () => {
     } finally {
       Object.defineProperty(Map, 'groupBy', { value: native, configurable: true, writable: true })
     }
+  })
+
+  it('never opens the fallback picker after a native selection, failure or cancellation', async () => {
+    const click = vi.fn()
+    const input = { click } as unknown as HTMLInputElement
+    const getFile = vi.fn().mockRejectedValueOnce(new DOMException('Busy', 'NotReadableError'))
+    const picker = vi.fn().mockResolvedValueOnce([{ getFile }])
+      .mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
+      .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+    vi.stubGlobal('window', { showOpenFilePicker: picker })
+    try {
+      await expect(chooseWallet(input)).rejects.toThrow(/NotReadableError/)
+      expect(getFile).toHaveBeenCalledOnce()
+      await expect(chooseWallet(input)).rejects.toBeInstanceOf(FileOpenError)
+      expect(await chooseWallet(input)).toBeUndefined()
+      expect(picker).toHaveBeenCalledTimes(3)
+      expect(click).not.toHaveBeenCalled()
+      vi.stubGlobal('window', {})
+      await chooseWallet(input)
+      expect(click).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('picks immediately and never writes a failed or empty export', async () => {

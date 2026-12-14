@@ -5,7 +5,7 @@
 1. 将历史 FastAPI、SQLAlchemy、Alembic、SQLCipher 和测试恢复到 backend/python。保留独立依赖。
 2. 统一根配置，两个脚本调用同一个启动器。服务版由独立前端进程代理 /api，延续 HttpOnly Cookie 及写入请求头。离线版只构建。
 3. 把页面请求集中为业务操作，通过构建期仓储工厂选择本地或 HTTP。提取接口和金额、校验、工作簿、报表算法，保留原路由和 DTO。
-4. 离线版沿用 Excel 互通，增加版本化加密备份和 IndexedDB 原子保存，浏览器实测 file 协议。
+4. 离线版支持 Excel 密码加密保存和 IndexedDB 原子保存，浏览器实测 file 协议。
 5. 将现有 Fastify 移入 backend/node，逐步采用 TypeScript，复用原迁移和运维工具。用临时库验证双向切换、权限、金额、文件和错误响应。
 
 ## 现有功能

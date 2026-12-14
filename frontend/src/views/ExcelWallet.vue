@@ -3,16 +3,16 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vu
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { FilePlus2, FileSpreadsheet, FolderOpen, Save, ShieldCheck, WalletCards, X } from 'lucide-vue-next'
+import { FilePlus2, FileSpreadsheet, FolderOpen, LockKeyhole, Save, ShieldCheck, WalletCards, X } from 'lucide-vue-next'
 import { session } from '../repositories/local'
 import { confirm } from '../confirm'
 import LanguageMenu from '../components/LanguageMenu.vue'
 import Shell from '../components/Shell.vue'
 import { useWallet } from '../store'
 import { emptyWallet, message, type WalletData } from '../excel/model'
-import { browserPicker, chooseWallet, FileWriteError, saveExcel } from '../excel/save'
+import { browserPicker, chooseWallet, FileOpenError, FileWriteError, saveExcel } from '../excel/save'
 import { openIndexedWallet } from '../repositories/indexed'
-import { encrypt, decrypt } from '../excel/encrypted'
+import { encrypt, decrypt, walletFormat } from '../excel/fileCrypto'
 import { openWorkbook, saveWorkbook } from '../excel/workbook'
 
 const wallet = useWallet()
@@ -24,6 +24,7 @@ const indexed = wallet.capabilities.indexed
 let db: Awaited<ReturnType<typeof openIndexedWallet>> | undefined
 const input = ref<HTMLInputElement>()
 const busy = ref(false)
+const offerFileInput = ref(false)
 const error = ref('')
 const name = ref('')
 const handle = shallowRef<FileSystemFileHandle>()
@@ -37,7 +38,8 @@ const password = ref('')
 const repeat = ref('')
 const unlocking = ref(false)
 let secret = ''
-let encrypted = false
+const encrypted = ref(false)
+const processing = ref(false)
 function ask(unlock: boolean) {
   unlocking.value = unlock
   password.value = repeat.value = ''
@@ -84,33 +86,44 @@ onMounted(async () => {
 onBeforeUnmount(() => db?.close())
 
 async function choose() {
+  if (locked.value) return
   if (indexed) return input.value?.click()
+  busy.value = true
+  error.value = ''
+  offerFileInput.value = false
+  let chosen
   try {
-    const chosen = await chooseWallet(input.value!)
-    if (chosen) await start(chosen.file, chosen.handle)
-  } catch (err) { error.value = message(err) }
+    chosen = await chooseWallet(input.value!)
+  } catch (err) {
+    offerFileInput.value = err instanceof FileOpenError
+    error.value = message(err)
+  } finally { busy.value = false }
+  if (chosen) await start(chosen.file, chosen.handle)
 }
 
 async function start(file?: File, source?:FileSystemFileHandle) {
   if (locked.value) return
+  offerFileInput.value = false
   busy.value = true
   error.value = ''
   try {
     if (indexed && !db) throw Error(t('local.unavailable'))
-    const protectedFile = !!file && /\.wwx$/i.test(file.name)
-    const pass = protectedFile ? await ask(true) : ''
+    const format = file ? await walletFormat(file) : 'plain'
+    const pass = format === 'plain' ? '' : await ask(true)
     if (pass === null) return
-    const data = file ? await openWorkbook(protectedFile ? await decrypt(file,pass) : file) : emptyWallet()
+    processing.value = format !== 'plain'
+    const workbook = file && format !== 'plain' ? await decrypt(file, pass, format) : file
+    const data = workbook ? await openWorkbook(workbook) : emptyWallet()
     if (db) await db.save(data)
     secret = indexed ? '' : pass
-    encrypted = protectedFile
+    encrypted.value = format !== 'plain'
     const filename = file?.name || 'wealth-wallet.xlsx'
     await router.replace(data.ledgers.length ? '/' : '/ledgers')
     openSession(data, filename, !file)
-    handle.value = source
+    handle.value = format === 'legacy' ? undefined : source
     await wallet.refreshLedgers()
   } catch (err) { error.value = message(err) }
-  finally { busy.value = false }
+  finally { busy.value = processing.value = false }
 }
 function select(event:Event) {
   const target = event.target as HTMLInputElement
@@ -133,6 +146,7 @@ async function close() {
     if (db) await db.save()
     reset()
     secret = ''
+    encrypted.value = false
     wallet.pendingBalances = false
     handle.value = undefined
     pendingDownload.value = undefined
@@ -146,7 +160,7 @@ function useSavedFile(snapshot: WalletData, filename: string, pass: string, targ
   handle.value = target
   name.value = filename
   secret = pass
-  encrypted = /\.wwx$/i.test(filename)
+  encrypted.value = !!pass
   markSaved(snapshot)
   pendingDownload.value = undefined
 }
@@ -163,20 +177,25 @@ async function save(action: FileAction, download = false) {
   const target = action === 'save' && !download ? handle.value : undefined
   busy.value = true
   try {
-    const protect = action === 'encrypt' || (action === 'save' && encrypted)
+    const protect = action === 'encrypt' || (action === 'save' && encrypted.value)
     const pass = action === 'encrypt' ? await ask(false) : protect ? secret : ''
     if (pass === null) return
-    if (encrypted && !protect) {
+    if (encrypted.value && !protect) {
       try { await confirm(t('local.plain')) } catch { return }
     }
-    const base = indexed ? 'wealth-wallet' : name.value.replace(/\.(xlsx|wwx)$/i, '')
-    const suffix = action === 'copy' && handle.value && !encrypted ? '-copy' : ''
-    const filename = target?.name ?? base + suffix + (protect ? '.wwx' : '.xlsx')
+    let base = indexed ? 'wealth-wallet' : name.value.replace(/\.(xlsx|wwx)$/i, '')
+    if (action === 'encrypt' && (indexed || !encrypted.value)) base += '-encrypted'
+    if (action === 'copy' && !indexed) {
+      if (encrypted.value) base = base.replace(/-encrypted$/i, '') + '-plain'
+      else if (handle.value) base += '-copy'
+    }
+    const filename = target?.name ?? base + '.xlsx'
     const result = await saveExcel({
       name: filename,
       target,
-      pick: target || download ? undefined : browserPicker(protect),
+      pick: target || download ? undefined : browserPicker(),
       encode: async () => {
+        processing.value = protect
         const bytes = await saveWorkbook(snapshot, wallet.language)
         return protect ? encrypt(bytes, pass) : bytes
       },
@@ -196,7 +215,7 @@ async function save(action: FileAction, download = false) {
     if (!target && err instanceof FileWriteError) failedCopy.value = action
     else ElMessage({ type: 'error', message: message(err), offset: 76, grouping: true })
   }
-  finally { busy.value = false }
+  finally { busy.value = processing.value = false }
 }
 </script>
 
@@ -204,10 +223,10 @@ async function save(action: FileAction, download = false) {
   <dialog ref="dialog" class="key-dialog">
     <form method="dialog" class="auth-form" @submit.prevent="dialog?.close('ok')">
       <h2>{{ t(unlocking ? 'local.unlock' : 'local.encrypt') }}</h2>
-      <p>{{ t('local.notice') }}</p>
-      <label>{{ t('local.password') }}<input v-model="password" type="password" autofocus required minlength="8" autocomplete="off" /></label>
+      <p>{{ t(unlocking ? 'local.unlockNotice' : 'local.notice') }}</p>
+      <label>{{ t('local.password') }}<input v-model="password" type="password" autofocus required :minlength="unlocking ? 1 : 8" autocomplete="off" /></label>
       <label v-if="!unlocking">{{ t('local.repeat') }}<input v-model="repeat" type="password" required autocomplete="off" /></label>
-      <button class="button primary" :disabled="password.length < 8 || !unlocking && password !== repeat" type="submit">{{ t(unlocking ? 'local.unlock' : 'local.encrypt') }}</button>
+      <button class="button primary" :disabled="unlocking ? !password : password.length < 8 || password !== repeat" type="submit">{{ t(unlocking ? 'local.unlock' : 'local.encrypt') }}</button>
       <button class="button secondary" type="button" @click="dialog?.close()">{{ t('common.cancel') }}</button>
     </form>
   </dialog>
@@ -233,7 +252,9 @@ async function save(action: FileAction, download = false) {
         <p v-if="indexed" class="notice warning">{{ t('local.warning') }}</p>
         <button class="button primary auth-submit" :disabled="busy" @click="choose"><FolderOpen :size="18" />{{ t('excel.open') }}</button>
         <button class="button secondary auth-submit" :disabled="busy" @click="start()"><FilePlus2 :size="18" />{{ t('excel.create') }}</button>
+        <p v-if="processing" role="status">{{ t('local.processing') }}</p>
         <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+        <button v-if="offerFileInput" class="button secondary" :disabled="busy" @click="input?.click()">{{ t('excel.openInstead') }}</button>
         <small class="muted">{{ t('excel.note') }}</small>
       </div>
     </section>
@@ -241,6 +262,7 @@ async function save(action: FileAction, download = false) {
   <Shell v-else>
     <template #file>
       <div class="file-actions">
+        <LockKeyhole v-if="encrypted && !indexed" :size="15" role="img" :aria-label="t('local.protected')" />
         <span class="filename" :title="name">{{ name }}</span>
         <small v-if="unsaved" role="status">{{ t('excel.dirty') }}</small>
         <button v-if="!indexed" class="button primary compact" :disabled="locked" @click="save('save')"><Save :size="15" />{{ t('common.save') }}</button>
@@ -250,7 +272,8 @@ async function save(action: FileAction, download = false) {
         <button class="icon-button" :title="t(indexed ? 'local.clear' : 'excel.close')" :aria-label="t(indexed ? 'local.clear' : 'excel.close')" :disabled="locked" @click="close"><X :size="17" /></button>
       </div>
     </template>
-    <div v-if="failedCopy" class="notice warning download-notice" role="alert">
+    <div v-if="processing" class="notice" role="status">{{ t('local.processing') }}</div>
+    <div v-else-if="failedCopy" class="notice warning download-notice" role="alert">
       <span>{{ t('excel.copyFailed') }}</span>
       <button class="button secondary compact" :disabled="locked" @click="save(failedCopy, true)">{{ t('excel.downloadInstead') }}</button>
     </div>

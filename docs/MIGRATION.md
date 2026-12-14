@@ -25,7 +25,7 @@ Linux/macOS 将 Python 路径换为 `.venv/bin/python`。两端都支持 `encryp
 ## 个人数据交换
 
 1. 服务器「设置 → 导入导出」选择有权访问的账本，导出 Excel。离线版打开这个文件，核对币种、余额、净值和汇率日期。
-2. 反向迁移时，离线版用「另存为」生成明文 Excel。若手中只有 .wwx，先在离线版解锁并确认明文保存。服务器上传 .xlsx，先预览再提交。批量新增公共汇率需要管理员，账本需具备写权限。任一行校验失败时整批回滚。
+2. 反向迁移时，若手中是加密 .xlsx 或旧版 .wwx，先在离线版解锁，用「另存为」确认生成明文 .xlsx。服务器只接收明文工作簿，先预览再提交。批量新增公共汇率需要管理员，账本需具备写权限。任一行校验失败时整批回滚。
 3. 导入按账本名称及类型、账户名称与引用键匹配。请留意重名、已存在快照、历史归档时间和汇率冲突。对照预览结果检查新增与复用行数。跨模式交换只覆盖五表，完整系统恢复请使用数据库备份。
 
 标准 v1 在工作簿 subject 写入 Wealth Wallet v1，兼容未标记的旧表。Ledgers 用 ledger_key，Accounts 用 account_key 并引用 ledger_key。Account Snapshots 为日期横表或旧明细表。Financial Records 引用账本及可选账户，Exchange Rates 使用币种对和日期。金额用主单位十进制文本，日期用 YYYY-MM-DD 或 Excel 日期。未知的 Wealth Wallet 版本拒绝导入。另见 [格式约定](../shared/schemas/exchange.json)。

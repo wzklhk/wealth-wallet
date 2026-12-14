@@ -11,6 +11,8 @@ const moved = join(dir,'钱包 file.html')
 copyFileSync(file, moved)
 for (const channel of ['chrome','msedge','firefox']) {
   const browser = channel === 'firefox' ? await firefox.launch() : await chromium.launch({channel})
+  const encryptedPath = join(dir,channel+'-encrypted.xlsx')
+  const password = '钱包-sample-passphrase'
   try {
     for (const mode of ['file','indexed']) {
       const ctx = await browser.newContext({offline:true,acceptDownloads:true,viewport:{width:1550,height:960}})
@@ -90,6 +92,25 @@ for (const channel of ['chrome','msedge','firefox']) {
           assert.match(await el('.snapshot-card').innerText(),/-[¥￥]?123\.45/)
           if(channel==='chrome' && exchange)await saved.saveAs(join(exchange,'standalone.xlsx'))
           await fileButton('关闭钱包').click()
+          // A failed read after native selection must never launch a second picker on its own.
+          let extraPickers = 0
+          const countPicker = () => { extraPickers++ }
+          page.on('filechooser', countPicker)
+          await page.evaluate(() => {
+            window.showOpenFilePicker = async () => [{
+              getFile: async () => { throw new DOMException('Busy','NotReadableError') },
+            }]
+          })
+          await click('.auth-form .auth-submit.primary')
+          await page.getByText(/NotReadableError/).waitFor()
+          assert.equal(extraPickers,0)
+          const [fallback] = await Promise.all([
+            page.waitForEvent('filechooser'), page.getByRole('button',{name:'改用普通方式打开'}).click(),
+          ])
+          assert.equal(extraPickers,1)
+          page.off('filechooser',countPicker)
+          await fallback.setFiles(path)
+          await fileButton('关闭钱包').click()
           // Exercise the native picker contract without touching user files.
           await page.evaluate(bytes => {
             const writes = []
@@ -144,18 +165,38 @@ for (const channel of ['chrome','msedge','firefox']) {
           assert.deepEqual(await page.evaluate(()=>window.fileTest.writes),['A.xlsx','B.xlsx','B.xlsx','B.xlsx'])
           await page.getByRole('button',{name:'改用下载'}).waitFor({state:'hidden'})
           await page.evaluate(()=>{ window.showSaveFilePicker=undefined })
-          const encrypted = page.waitForEvent('download').catch(e => {errors.push(e.message)})
-          await page.getByRole('button',{name:'加密备份'}).click()
-          await pass('sample-passphrase')
-          const backup = join(dir,channel+'.wwx')
-          await (await encrypted).saveAs(backup)
+          await fileButton('加密保存').click()
+          const [encrypted] = await Promise.all([page.waitForEvent('download'), pass(password)])
+          assert.equal(encrypted.suggestedFilename(),'B-encrypted.xlsx')
+          await encrypted.saveAs(encryptedPath)
+          const signature = path => readFileSync(path).subarray(0,8).toString('hex')
+          assert.equal(signature(encryptedPath),'d0cf11e0a1b11ae1')
           await click('.download-notice button')
+          await page.getByRole('img',{name:'文件已加密'}).waitFor()
           await page.reload()
-          await upload(backup)
+          await upload(encryptedPath)
           await pass('wrong-password')
           await el('.notice.error').waitFor()
-          await upload(backup)
-          await pass('sample-passphrase')
+          await upload(encryptedPath)
+          await pass(password)
+          await page.getByRole('img',{name:'文件已加密'}).waitFor()
+          const [resaved] = await Promise.all([page.waitForEvent('download'), fileButton('保存').click()])
+          const savedAgain = join(dir,channel+'-again.xlsx')
+          await resaved.saveAs(savedAgain)
+          assert.equal(signature(savedAgain),'d0cf11e0a1b11ae1')
+          assert.ok(!readFileSync(savedAgain).equals(readFileSync(encryptedPath)))
+          await click('.download-notice button')
+          await page.reload()
+          await upload(savedAgain)
+          await pass(password)
+          await fileButton('另存为').click()
+          await page.getByText('另存为的 Excel 文件不加密，确定继续吗？').waitFor()
+          const [plain] = await Promise.all([page.waitForEvent('download'), click('.el-message-box__btns .el-button--primary')])
+          const copy = join(dir,channel+'-plain.xlsx')
+          await plain.saveAs(copy)
+          assert.ok(signature(copy).startsWith('504b0304'))
+          await click('.download-notice button')
+          await page.getByRole('img',{name:'文件已加密'}).waitFor({state:'hidden'})
           await route('ledgers')
         } else await page.reload()
         await el('.ledger-card').waitFor()
@@ -168,6 +209,18 @@ for (const channel of ['chrome','msedge','firefox']) {
         if(mode==='indexed'){
           await page.reload()
           await el('.panel.empty').waitFor()
+          if(existsSync(encryptedPath)){
+            await upload(encryptedPath)
+            await pass('wrong-password')
+            await el('.notice.error').waitFor()
+            await page.reload()
+            await el('.panel.empty').waitFor()
+            await upload(encryptedPath)
+            await pass(password)
+            await el('.file-actions button:enabled').waitFor()
+            await route('snapshots')
+            assert.match(await el('.snapshot-card').innerText(),/123\.45/)
+          }
           await click('.file-actions button[aria-label="清空数据"]')
           await click('.el-message-box__btns .el-button--primary')
           await el('.auth-submit').waitFor()

@@ -1,5 +1,11 @@
 # 部署与运维
 
+## GitHub Pages 文件版
+
+在仓库 Settings → Pages 中选择 GitHub Actions 作为发布来源。从 Actions → Deploy standalone wallet → Run workflow 手动选择要部署的分支或标签。工作流运行配置和前端测试，构建 `STANDALONE_STORAGE=file` 版本，只发布生成的 `index.html`。普通推送不会触发部署。
+
+GitHub Pages 只提供静态页面，工作簿由浏览器在本地处理。需要登录、共享账本或服务器数据库时，按下文部署服务版。
+
 ## 启动和配置
 
 在根目录准备 .env，执行 `.\run.ps1` 或 `bash run.sh`。从源码运行需要 Node.js 22.13+ 和 npm，推荐 Node 24。Python 服务另需 Python 3.11+ 和 venv。首次安装需要能获取依赖的网络及受支持的驱动二进制包。启动前检查端口，数据库和备份相对路径以仓库为基准。系统环境同名变量优先。切换配置后重启，修改离线存储后重建。请勿在前端目录放置密码。纯前端安装及复制见 [STANDALONE](STANDALONE.md)。
