@@ -92,6 +92,7 @@ const detailPatterns: Array<[RegExp, string]> = [
   [/^(.+): maximum 5000 rows$/, '$1最多支持 5000 行'],
   [/^(.+): maximum 5000 balances$/, '$1每次最多导入 5000 条余额'],
   [/^(.+): too many columns$/, '$1的列数超出限制'],
+  [/^(.+): row (\d+) column ([A-Z]+\d+): use values instead of formulas or error cells$/, '$1 第 $2 行 $3 请填写值，避免使用公式或错误单元格'],
   [/^(.+): use values instead of formulas or error cells$/, '请在「$1」中填写值，避免使用公式或错误单元格'],
 ]
 
@@ -130,6 +131,7 @@ const validationPatterns: Array<[RegExp, string]> = [
 
 export function translateValidation(message: string) {
   if (i18n.global.locale.value !== 'zh-CN') return message
+  message = message.replace(/^Value error, (?=Decimal input|Input should be)/, '')
   for (const [pattern, translation] of validationPatterns) {
     if (pattern.test(message)) return message.replace(pattern, translation)
   }

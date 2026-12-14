@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js'
+import { D as Decimal } from '@wallet/domain/numeric.js'
 import { z } from 'zod'
 import { insert, update } from './db.js'
 import { check, minor, money, show, today, Preview } from './common.js'

@@ -19,6 +19,14 @@ const routes = spec => Object.entries(spec.paths).flatMap(([p, ops]) =>
   Object.keys(ops).map(method => method + ' ' + p.replace(/\{[^}]+\}/g,'{}'))).sort()
 const snapshot = { account_id:1, snapshot_date:'2025-04-05', currency:'CNY', balance:'321.09' }
 
+// Compare long Unicode descriptions separately so CI failures identify the affected field.
+function assertTemplates(actual, expected) {
+  const short = items => items.map(({description,...rest})=>rest)
+  assert.deepEqual(short(actual),short(expected))
+  for (const [i,item] of expected.entries())
+    assert.ok(actual[i].description === item.description, 'Template description changed at index ' + i)
+}
+
 async function check(backend, encrypted, phase) {
   const env = {...process.env, APP_MODE:'server', BACKEND_TYPE:backend, APP_ENV:'production',DEFAULT_CURRENCY:'CNY',DEFAULT_LANGUAGE:'zh-CN',
     FRONTEND_HOST:'127.0.0.1', BACKEND_HOST:'127.0.0.1', FRONTEND_PORT:'18887', BACKEND_PORT:'18886',
@@ -69,6 +77,10 @@ async function check(backend, encrypted, phase) {
       await call('POST','/ledgers',{name:'Ledger'},201)
       await call('POST','/accounts',{ledger_id:1,name:'Cash'},201)
       await call('POST','/snapshots',snapshot,201)
+      await call('POST','/exchange-rates',{base_currency:'KWD',quote_currency:'CNY',
+        rate:'7.1234567890123456',rate_date:snapshot.snapshot_date,source:'Precision'},201)
+      await call('POST','/financial-records',{ledger_id:1,record_date:snapshot.snapshot_date,
+        record_type:'INVESTMENT_GAIN',granularity:'TRANSACTION',currency:'KWD',amount:'9007199254740.993'},201)
     }
     assert.equal((await call('GET','/accounts'))[0].name, phase===2?'Updated':'Cash')
     assert.equal((await call('GET','/snapshots?paginate_by_date=true&limit=1&account_id=1'))[0].balance,'321.09')
@@ -83,7 +95,7 @@ async function check(backend, encrypted, phase) {
       writeFileSync(join(dir,encrypted+'.xlsx'),await call('GET','/exports/xlsx'))
     }
     const saved=await call('GET',path)
-    assert.deepEqual(saved.items,items)
+    assertTemplates(saved.items,items)
     if (phase===1) {
       await call('PUT',path,{revision:saved.revision,items:[]})
       const input=join(dir,encrypted+'.xlsx')
@@ -102,16 +114,19 @@ async function check(backend, encrypted, phase) {
       form.set('preview','false')
       assert.equal((await call('POST','/imports',form)).saved,true)
       const restored=await call('GET',path)
-      assert.deepEqual(restored.items,items)
+      assertTemplates(restored.items,items)
       await call('PUT',path,{revision:restored.revision,items:[]})
       form.set('file',new Blob([readFileSync(output)]),'local.xlsx')
       const local=await call('POST','/imports',form)
       assert.equal(local.saved,true,JSON.stringify(local.errors))
-      assert.deepEqual((await call('GET',path)).items,items)
+      assertTemplates((await call('GET',path)).items,items)
     }
     if(phase===1) await call('PUT','/accounts/1',{name:'Updated'})
     const report = await call('GET','/dashboard?day=2025-04-05&currency=CNY')
     assert.equal(report.net_worth,'321.09')
+    assert.equal((await call('GET','/exchange-rates'))[0].rate,'7.1234567890123456')
+    assert.equal((await call('GET','/financial-records'))[0].amount,'9007199254740.993')
+    assert.equal(report.recorded_investment_pl,'64162394681171.67')
     const quarters=await call('GET','/analytics?start=2024-12-29&day=2025-04-05&granularity=quarter')
     assert.equal(quarters.history_granularity,'quarter')
     assert.deepEqual(quarters.history.map(h=>h.date),['2024-12-31','2025-03-31','2025-04-05'])

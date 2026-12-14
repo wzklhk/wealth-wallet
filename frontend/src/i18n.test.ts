@@ -51,6 +51,8 @@ describe('translations', () => {
     expect(errorMessage(error)).toBe('用户名或密码不正确')
     expect(translateImportError('Amount exceeds JPY precision or storage range')).toBe('金额超出 JPY 的精度或存储范围')
     expect(translateImportError('name: Field required')).toBe('name: 必填字段')
+    expect(translateImportError('balance: Value error, Decimal input should have no more than 6 decimal places'))
+      .toBe('balance: 小数最多允许 6 位')
     i18n.global.locale.value = 'en'
     expect(errorMessage(error)).toBe('Invalid username or password')
     expect(translateImportError('name: Field required')).toBe('name: Field required')

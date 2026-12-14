@@ -1302,3 +1302,17 @@ def test_private_workspaces_and_restore(admin):
     call(admin, "POST", "/auth/login", json={"username": "member", "password": PASSWORD})
     assert call(admin, "GET", path).json()["items"] == []
     call(admin, "PUT", path, json=payload, status=404)
+
+
+def test_decimal_json_number_tokens(admin):
+    owner = account(admin, ledger(admin))
+    data = snapshot(owner, "literal", date(2025, 1, 1), currency="KWD")
+    import json
+    raw = json.dumps(data).replace('"literal"', '9007199254740.993')
+    result = call(admin, "POST", "/snapshots", content=raw, headers={"Content-Type": "application/json"}, status=201)
+    assert result.json()["balance"] == "9007199254740.993"
+    assert call(admin, "GET", "/snapshots").json()[0]["balance"] == "9007199254740.993"
+    tail = snapshot(owner, "3704.099999999999")
+    call(admin, "POST", "/snapshots", json=tail, status=422)
+    tail["balance"] = 3704.099999999999
+    assert call(admin, "POST", "/snapshots", json=tail, status=201).json()["balance"] == "3704.10"

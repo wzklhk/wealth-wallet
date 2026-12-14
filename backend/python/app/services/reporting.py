@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from ..numeric import CALC, FX, RATIO, SHARE
 from ..models import Account, ExchangeRate, FinancialRecord, Ledger, Membership, Snapshot, User
 from ..security import ledger_access
 from .entries import current_rates
@@ -35,8 +36,7 @@ class Rates:
         rate = Decimal(row.rate)
         details = dict(id=row.id, rate_date=row.rate_date, source=row.source,
                        base_currency=row.base_currency, quote_currency=row.quote_currency, rate=row.rate)
-        with localcontext() as arithmetic:
-            arithmetic.prec = 64
+        with localcontext(FX):
             self.edges[row.base_currency][row.quote_currency] = (rate, {**details, "inverse": False})
             self.edges[row.quote_currency][row.base_currency] = (Decimal(1) / rate, {**details, "inverse": True})
 
@@ -57,8 +57,7 @@ class Rates:
     def factor(self, source: str, target: str):
         queue = deque([(source, Decimal(1), [])])
         visited = {source}
-        with localcontext() as arithmetic:
-            arithmetic.prec = 64
+        with localcontext(FX):
             while queue:
                 code, total, path = queue.popleft()
                 if code == target:
@@ -74,8 +73,7 @@ class Rates:
 
 
 def converted(amount: Decimal, factor: Decimal, code: str) -> Decimal:
-    with localcontext() as arithmetic:
-        arithmetic.prec = max(64, abs(factor.adjusted()) + 32)
+    with localcontext(CALC):
         return quantize(amount * factor, code)
 
 
@@ -96,8 +94,7 @@ def totals(rows: list[dict], code: str) -> dict:
     def show(amount: Decimal):
         return decimal_text(quantize(amount, code))
 
-    with localcontext() as arithmetic:
-        arithmetic.prec = 384
+    with localcontext(CALC):
         assets = liabilities = investable = Decimal(0)
         assets_ok = liabilities_ok = investable_ok = True
         for row in rows:
@@ -229,8 +226,7 @@ def _summarize_finance(db: Session, rows: list[FinancialRecord], end: date, code
     known_types = set()
     missing_types = set()
     missing_rates = []
-    with localcontext() as arithmetic:
-        arithmetic.prec = 384
+    with localcontext(CALC):
         for row in rows:
             known_types.add(row.record_type)
             valued_on = min(row.record_date, end)
@@ -262,7 +258,7 @@ def _summarize_finance(db: Session, rows: list[FinancialRecord], end: date, code
             "recorded_investment_pl": show(net("INVESTMENT_GAIN", "INVESTMENT_LOSS")),
             "net_transfer": show(net("TRANSFER_IN", "TRANSFER_OUT")), "adjustments": show(net("ADJUSTMENT")),
             "recorded_savings": show(savings),
-            "savings_rate": decimal_text((savings / income).quantize(Decimal("0.0001")))
+            "savings_rate": decimal_text((savings / income).quantize(RATIO))
             if savings is not None and income > 0 else None,
             "by_category": [{"record_type": kind, "category": category, "amount": show(amount)}
                             for (kind, category), amount in sorted(classified.items())],
@@ -336,8 +332,7 @@ def asset_allocations(report: dict, *, include_shares: bool = False) -> dict:
         "investable": lambda row: "INVESTABLE" if row["is_investable"] else "NON_INVESTABLE",
     }
     result = {}
-    with localcontext() as arithmetic:
-        arithmetic.prec = 384
+    with localcontext(CALC):
         for dimension, key in dimensions.items():
             groups: dict = defaultdict(list)
             for row in assets:
@@ -352,7 +347,7 @@ def asset_allocations(report: dict, *, include_shares: bool = False) -> dict:
             for name, amount in amounts.items():
                 item = {"name": name, "amount": decimal_text(amount) if amount is not None else None}
                 if include_shares:
-                    item["share"] = (decimal_text((amount / total).quantize(Decimal("0.000000000001")))
+                    item["share"] = (decimal_text((amount / total).quantize(SHARE))
                                      if total and amount is not None else None)
                 items.append(item)
             result[dimension] = items

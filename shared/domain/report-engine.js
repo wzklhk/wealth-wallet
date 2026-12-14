@@ -1,8 +1,6 @@
-import Decimal from 'decimal.js'
+import { D, FX as fx, policy, sum } from './numeric.js'
 import { check, groupBy, major, show, pick, monthEnd, monthStart, shift, today } from './common.js'
 
-const D = Decimal
-const fx = Decimal.clone({ precision: 64, rounding: Decimal.ROUND_HALF_EVEN })
 const minimum = (a, b) => (a < b ? a : b)
 
 export function periods(start, end, unit = 'month') {
@@ -248,7 +246,7 @@ function summarize(data, rows, end, code) {
     net_transfer: fmt(net('TRANSFER_IN', 'TRANSFER_OUT')),
     adjustments: fmt(net('ADJUSTMENT')),
     recorded_savings: fmt(savings),
-    savings_rate: savings && income.gt(0) ? savings.div(income).toFixed(4) : null,
+    savings_rate: savings && income.gt(0) ? savings.div(income).toFixed(policy.ratioPlaces) : null,
     missing_rates,
     by_category: [...classified.keys()].sort().map((key) => {
       const [record_type, category] = JSON.parse(key)
@@ -276,14 +274,14 @@ function allocations(report, shares = false) {
     output[dimension] = [...groupBy(assets, group)].map(([name, rows]) => {
       const amount = rows.every((r) => r.converted !== null)
         ? show(
-            rows.reduce((v, r) => v.add(r.converted), new D(0)),
+            sum(rows.map(r => r.converted)),
             report.currency,
           )
         : null
       const item = { name, amount }
       if (shares)
         item.share =
-          report.assets && new D(report.assets).gt(0) ? new D(amount).div(report.assets).toFixed(12) : null
+          report.assets && new D(report.assets).gt(0) ? new D(amount).div(report.assets).toFixed(policy.sharePlaces) : null
       return item
     })
   }
@@ -362,7 +360,7 @@ export function calculateReport(data, query, code, { since, end }, sheet = false
     allocations: allocations(report),
     change_from: baseline,
     net_worth_change: change ? show(change, code) : null,
-    growth_rate: change && new D(before).gt(0) ? change.div(before).toFixed(4) : null,
+    growth_rate: change && new D(before).gt(0) ? change.div(before).toFixed(policy.ratioPlaces) : null,
     estimated_expense: null,
     unexplained_difference: null,
   }

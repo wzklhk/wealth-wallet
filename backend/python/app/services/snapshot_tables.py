@@ -96,7 +96,7 @@ def snapshot_table_rows(rows, columns=None):
         for name, value in balances:
             amount, _, notes = str(value).partition("\n")
             parts = amount.split(maxsplit=1)
-            data = {"snapshot_date": day, "account_column": name, "balance": parts[0] if parts else "",
+            data = {"snapshot_date": day, "account_column": name, "balance": value if isinstance(value, float) else (parts[0] if parts else ""),
                     "notes": notes}
             if len(parts) == 2:
                 data["currency"] = parts[1]

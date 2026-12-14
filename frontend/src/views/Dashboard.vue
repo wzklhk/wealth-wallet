@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
-import { allocationDimensions } from '../analytics-charts'
+import { positive, allocationDimensions } from '../analytics-charts'
 import { resolveTimeRange, analyticsQueryFromRoute, analyticsQueryParams, snapshotAnalyticsQuery } from '../analytics-query'
 import { errorMessage } from '../api'
 import { walletService as service } from '../services/wallet'
@@ -76,7 +76,7 @@ const hasEstimatedHistory = computed(() => trend.value !== 'cash' && history.val
 const chartPalette = computed(() => createChartPalette(wallet.dark))
 const chartTooltip = computed(() => ({
   renderMode: 'richText' as const, backgroundColor: chartPalette.value.surface, borderColor: chartPalette.value.line,
-  textStyle: { color: chartPalette.value.text }, valueFormatter: (amount: number | string) => fmt(String(amount)),
+  textStyle: { color: chartPalette.value.text },
 }))
 function balanceSeries(name: string, key: BalanceKey, points: (HistoricalBalance | undefined)[]) {
   return {
@@ -104,7 +104,7 @@ const trendOption = computed(() => {
       ? ([
         ['recorded_income', t('dashboard.income')], ['recorded_expense', t('dashboard.recordedExpense')],
       ] as const).map(([key, name]) => ({
-        name, type: 'bar', data: points.map(point => point[key] === null ? null : Number(point[key])),
+        name, type: 'bar', tooltip: { valueFormatter: (_: unknown, index: number) => fmt(points[index]?.[key]) }, data: points.map(point => point[key] === null ? null : Number(point[key])),
       }))
       : [
         { ...balanceSeries(t('common.netWorth'), 'net_worth', points), areaStyle: { color: area } },
@@ -125,9 +125,10 @@ const allocations = computed(() => (report.value?.allocations[dimension.value] |
   ({ ...item, name: dimension.value === 'investable' ? enumLabel(item.name) : item.name || t('common.unclassified') })))
 const pieOption = computed(() => {
   const { colors, surface } = chartPalette.value
+  const slices = allocations.value.filter(item => item.amount != null)
   return {
     color: colors,
-    tooltip: { ...chartTooltip.value, trigger: 'item' },
+    tooltip: { ...chartTooltip.value, trigger: 'item', valueFormatter: (_: unknown, index: number) => fmt(slices[index]?.amount) },
     series: [{ type: 'pie', radius: ['57%', '83%'], center: ['50%', '49%'],
       itemStyle: { borderRadius: 4, borderColor: surface, borderWidth: 3 },
       label: { show: false }, data: allocations.value.flatMap((item, index) => item.amount == null ? [] :
@@ -179,7 +180,7 @@ const pieOption = computed(() => {
           <el-select v-model="dimension" class="chart-select" fit-input-width :aria-label="t('dashboard.allocationDimension')">
             <el-option v-for="(label, value) in allocationDimensions" :key="value" :value="value" :label="t(label)" />
           </el-select></div>
-          <Chart v-if="!wallet.hidden && allocations.some(item => Number(item.amount) > 0)" class="donut" :option="pieOption" :label="t('dashboard.assetAllocation')" />
+          <Chart v-if="!wallet.hidden && allocations.some(item => positive(item.amount))" class="donut" :option="pieOption" :label="t('dashboard.assetAllocation')" />
           <div v-else class="chart-empty donut-empty"><component :is="wallet.hidden ? EyeOff : Layers3" :size="28" :stroke-width="1.5" /><p>{{ wallet.hidden ? t('dashboard.amountsAreHidden') : t('dashboard.noValuedAssetsYet') }}</p></div>
           <ul v-if="allocations.length" class="allocation-list"><li v-for="(item, index) in allocations" :key="item.name"><i :style="{background: chartPalette.colors[index % chartPalette.colors.length]}"></i><span>{{ item.name }}</span><strong>{{ fmt(item.amount) }}</strong></li></ul>
         </article>

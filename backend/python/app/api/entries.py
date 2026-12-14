@@ -4,13 +4,14 @@ from babel.numbers import get_currency_name
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
+from .decimal_route import DecimalRoute
 from ..models import ExchangeRate, FinancialRecord, Membership, now
 from ..schemas import CURRENCIES, Currency, Language, RateData, RateQuote, RecordData
 from ..security import DB, WRITERS, Viewer, ledger_access, require_admin
 from ..services.entries import money_values, record_fields, save_rate, values
 from ..services.rate_quotes import fetch_reference_rate
 
-router = APIRouter(tags=["Exchange rates and financial records"])
+router = APIRouter(route_class=DecimalRoute, tags=["Exchange rates and financial records"])
 
 
 @router.get("/currencies")

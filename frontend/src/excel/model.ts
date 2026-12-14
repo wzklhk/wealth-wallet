@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js'
+import { D as Decimal } from '../../../shared/domain/numeric.js'
 import { ZodError } from 'zod'
 import * as s from '../../../shared/domain/schemas.js'
 import { check, minor, monthEnd, monthStart, today } from '../../../shared/domain/common.js'

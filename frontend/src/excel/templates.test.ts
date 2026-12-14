@@ -69,6 +69,8 @@ if (process.env.WALLET_CONTRACT_INPUT && process.env.WALLET_CONTRACT_OUTPUT) {
     const data=await openWorkbook(new File([bytes],'server.xlsx'))
     expect(data.templates).toEqual(workspaces())
     expect(data.snapshots[0].balance).toBe('32109')
+    expect(data.records[0].amount).toBe('9007199254740993')
+    expect(data.rates[0].rate).toBe('7.1234567890123456')
     const output=await saveWorkbook(data,'en')
     writeFileSync(process.env.WALLET_CONTRACT_OUTPUT!,output,{flag:'wx'})
   })

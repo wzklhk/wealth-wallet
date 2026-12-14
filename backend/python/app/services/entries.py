@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..numeric import FX
 from ..models import Account, ExchangeRate, FinancialRecord, Ledger, Membership, Snapshot, User
 from ..schemas import AccountData, LedgerData, RateData, RecordData, SnapshotData
 from ..security import WRITERS, account_access, ledger_access
@@ -107,8 +108,7 @@ def save_rate(db: Session, item: RateData) -> ExchangeRate:
         ExchangeRate.base_currency.in_((item.base_currency, item.quote_currency)),
         ExchangeRate.quote_currency.in_((item.base_currency, item.quote_currency)),
     ))
-    with localcontext() as arithmetic:
-        arithmetic.prec = 64
+    with localcontext(FX):
         normalized = decimal_text(item.rate.normalize())
     if existing:
         if item.correct_id is None:

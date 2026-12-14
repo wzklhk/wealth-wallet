@@ -4414,6 +4414,7 @@
             "title": "Quote Currency"
           },
           "rate": {
+            "description": "Prefer decimal strings. Legacy JSON numbers supported. Positive rate, up to 14 integer and 16 fractional digits.",
             "anyOf": [
               {
                 "type": "number",
@@ -4550,6 +4551,7 @@
             "default": ""
           },
           "amount": {
+            "description": "Prefer decimal strings. Legacy JSON numbers supported. Up to 13 integer and 6 fractional digits, subject to currency precision.",
             "anyOf": [
               {
                 "type": "number"
@@ -4630,6 +4632,7 @@
             "title": "Snapshot Date"
           },
           "balance": {
+            "description": "Prefer decimal strings. Legacy JSON numbers supported. Up to 13 integer and 6 fractional digits, subject to currency precision.",
             "anyOf": [
               {
                 "type": "number"

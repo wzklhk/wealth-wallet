@@ -1,0 +1,10 @@
+{
+  "precision": 384,
+  "fxPrecision": 64,
+  "rounding": "ROUND_HALF_EVEN",
+  "amount": { "whole": 13, "places": 6 },
+  "rate": { "whole": 14, "places": 16 },
+  "ratioPlaces": 4,
+  "sharePlaces": 12,
+  "tail": { "digits": 15, "maxDigits": 17, "relative": "8.881784197001252e-16", "absolute": "1e-9" }
+}

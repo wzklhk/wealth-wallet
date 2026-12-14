@@ -238,6 +238,9 @@ test('JSON numbers retain all minor units beyond the safe integer range', async 
   const saved = await a.call('POST', '/snapshots', raw, 201, { 'content-type': 'application/json' })
   assert.equal(saved.balance, '9007199254740.993')
   assert.equal((await a.get('/dashboard?currency=KWD')).net_worth, saved.balance)
+  const tail = snapshot(account, 3704.099999999999, 'CNY', '2025-01-11')
+  assert.equal((await a.call('POST', '/snapshots', tail, 201)).balance, '3704.10')
+  await a.call('POST', '/snapshots', { ...tail, balance: '3704.099999999999' }, 422)
 })
 test('reference quote validates provider output without saving it', async (t) => {
   const { admin: a } = await setup(t)

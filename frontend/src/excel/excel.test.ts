@@ -3,6 +3,7 @@ import Excel from 'exceljs'
 import type { Report } from '../types'
 import { describe, expect, it, vi } from 'vitest'
 import { readWorkbook, workbook } from '../../../shared/domain/workbook-format.js'
+import cases from '../../../shared/tests/numeric-cases.json'
 import { emptyWallet } from './model'
 import { chooseWallet, FileOpenError, saveExcel } from './save'
 import { createSession } from './session'
@@ -24,6 +25,48 @@ async function fixture() {
 }
 
 describe('Excel file mode', () => {
+  it('applies the shared currency cases to numeric and text snapshot cells', async () => {
+    const book = new Excel.Workbook()
+    const sheet = book.addWorksheet('Account Snapshots')
+    sheet.addRow(['Date', 'Cash'])
+    const cell = sheet.addRow([day]).getCell(2)
+    async function read(value: number | string) {
+      cell.value = value
+      return openWorkbook(file(await book.xlsx.writeBuffer()))
+    }
+    for (const [value, currency, units] of cases.amounts) {
+      if (currency !== 'CNY') continue
+      expect((await read(value)).snapshots.map(s => s.balance)).toEqual([units])
+    }
+    for (const value of ['0.30000000000000004', 1.001, 0.00000001]) {
+      await expect(read(value)).rejects.toThrow(/Cash/)
+    }
+  })
+
+  it('normalizes numeric records and rates while preserving exact decimal text through XLSX', async () => {
+    const book = new Excel.Workbook()
+    book.addWorksheet('Ledgers').addRows([['ledger_key','name'],['L','Family']])
+    book.addWorksheet('Financial Records').addRows([
+      ['ledger_key','record_date','record_type','amount','currency'],
+      ['L',day,'INCOME',3704.100000000001,'CNY'],
+    ])
+    book.addWorksheet('Exchange Rates').addRows([
+      ['base_currency','quote_currency','rate_date','source','rate'],
+      ['USD','CNY',day,'test',0.30000000000000004],
+      ['EUR','CNY',day,'test','7.1234567890123456'],
+    ])
+    const data = await openWorkbook(file(await book.xlsx.writeBuffer()))
+    expect(data.records[0].amount).toBe('370410')
+    expect(data.rates.map(r => r.rate)).toEqual(['0.3','7.1234567890123456'])
+    const restored = await openWorkbook(file(await saveWorkbook(data, 'en')))
+    expect(restored.rates).toEqual(data.rates)
+    expect(restored.records[0].amount).toBe('370410')
+    book.getWorksheet('Financial Records')!.getCell('D2').value = '3704.101'
+    await expect(openWorkbook(file(await book.xlsx.writeBuffer()))).rejects.toThrow(/2.*amount.*CNY/)
+    book.getWorksheet('Financial Records')!.getCell('D2').value = '3704.100000000001'
+    await expect(openWorkbook(file(await book.xlsx.writeBuffer()))).rejects.toThrow(/2.*amount.*6/)
+  })
+
   it('opens, reports and saves duplicate account columns without native Map.groupBy', async () => {
     const native = Map.groupBy
     try {

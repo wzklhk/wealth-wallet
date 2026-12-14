@@ -82,6 +82,12 @@ function snapshotTable(data, en) {
   }
   return [[en ? 'Date' : '时间', ...keys.keys()], ...table.values()]
 }
+// Currency and sign checks run after schema validation, outside Zod's field paths.
+export function importColumn(sheet, column, error) {
+  if (column || !/^(Amount exceeds |Enter a nonnegative amount)/.test(error?.message)) return column
+  return sheet === snapshots ? 'balance' : sheet === records ? 'amount' : undefined
+}
+
 export function moduleRows(rows,scope) {
   if (!scope || scope==='all') return rows
   const selected=selectModule({},scope)
@@ -140,7 +146,10 @@ export async function workbook(data, language, includeReports = false) {
   const configs = book.addWorksheet(templateSheet)
   configs.addRow(['id','part','parts','config_json'])
   for (const item of data[templateSheet] || []) {
-    const parts = JSON.stringify(item).match(/[\s\S]{1,15000}/gu)
+    // ExcelJS can split a surrogate pair at its 16 KiB XML chunk boundary.
+    const json = JSON.stringify(item).replace(/[\uD800-\uDFFF]/g, unit =>
+      '\\u' + unit.charCodeAt(0).toString(16))
+    const parts = json.match(/[\s\S]{1,15000}/g)
     parts.forEach((part,i) => configs.addRow([item.id,i+1,parts.length,part]))
   }
   return book.xlsx.writeBuffer()
@@ -176,7 +185,7 @@ function matrix(header, rows, definitions) {
       const name = names[col - 1]
       const [line, ...notes] = String(row[col]).split('\n')
       const [balance, ...code] = line.trim().split(/\s+/)
-      const data = { balance, snapshot_date: day, notes: notes.join('\n') }
+      const data = { balance: typeof row[col] === 'number' ? row[col] : balance, snapshot_date: day, notes: notes.join('\n') }
       if (code.length) data.currency = code.join(' ')
       if (keys) data.account_key = keys.get(name)
       result.push({ sheet: snapshots, number, column: name, data })
@@ -230,7 +239,10 @@ export function readRows(name, rows, mapping, result, csv = false) {
     if (!row.some((v) => v != null && v !== '')) continue
     /** @type {Record<string, unknown>} */
     const data = {}
-    for (const [index, key] of fields) if (row[index] != null && row[index] !== '') data[key] = row[index]
+    for (const [index, key] of fields) {
+      const value = row[index]
+      if (value != null && value !== '') data[key] = value
+    }
     entries.push({ sheet: name, number: i + 2, data })
   }
   return entries
@@ -259,7 +271,7 @@ export async function readWorkbook(buffer, mapping = {}) {
         check(
           !cell.formula && cell.type !== Excel.ValueType.Formula && cell.type !== Excel.ValueType.Error,
           422,
-          name + ': use values instead of formulas or error cells',
+          name + ': row ' + row.number + ' column ' + cell.address + ': use values instead of formulas or error cells',
         )
         const v = cell.value
         values[col - 1] = v instanceof Date ? iso(v) : typeof v === 'object' ? cell.text : v

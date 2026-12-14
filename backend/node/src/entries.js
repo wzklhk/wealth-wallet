@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js'
+import { normalize, D as Decimal } from '@wallet/domain/numeric.js'
 import { z } from 'zod'
 import { insert, update, now } from './db.js'
 import { accountAccess, ledgerAccess, writers, requireAdmin } from './access.ts'
@@ -68,7 +68,7 @@ async function reference({ base_currency: base, quote_currency: quote, day }) {
       check(Buffer.byteLength(text) <= 8192, 502, invalid)
     }
     const data = JSON.parse(text, (key, value, ctx) =>
-      key === 'rate' && typeof value === 'number' ? ctx.source : value,
+      key === 'rate' && typeof value === 'number' ? normalize(ctx.source, key, true) : value,
     )
     const result = s.quote.safeParse({
       base_currency: data?.base,

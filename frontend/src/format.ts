@@ -1,3 +1,5 @@
+import { format } from '../../shared/domain/numeric.js'
+import precision from '../../shared/domain/currencies.json'
 import type { HistoryGranularity } from './analytics-query'
 
 export function localDate(value = new Date()) {
@@ -9,13 +11,17 @@ export function money(value: string | null | undefined, currency: string | null 
   if (hide) return '••••'
   if (!currency) return new Intl.NumberFormat(locale).format(0)
   // ECMA-402 formats decimal strings exactly in modern browsers.
-  const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-  return (formatter.format as unknown as (decimal: string) => string)(value)
+  const places = precision[currency as keyof typeof precision]
+  const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: places, maximumFractionDigits: places })
+  return (formatter.format as unknown as (decimal: string) => string)(format(value, places))
 }
 
 export function percentage(value: string | null | undefined, locale: string, hide = false) {
   if (value === null || value === undefined) return '—'
-  return hide ? '••••' : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(Number(value))
+  if (hide) return '••••'
+  const formatter = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
+  return (formatter.format as unknown as (decimal: string) => string)(format(value, 3))
 }
 
 function formatCalendarDate(value: string | null | undefined, locale: string, options: Intl.DateTimeFormatOptions) {

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import Decimal from 'decimal.js'
+import { validate } from './numeric.js'
 import { currencies } from './common.js'
 
 export const id = z.int().positive()
@@ -32,26 +32,17 @@ const text = z.string().trim().max(120).default('')
 const description = z.string().max(2000).default('')
 const color = z.string().regex(/^(#[0-9a-fA-F]{6})?$/)
 const sort_order = z.int().min(-32768).max(32767).default(0)
-function decimal(whole, places, positive = false) {
-  return z
-    .union([
-      z
-        .string()
-        .trim()
-        .max(100)
-        .regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i),
-      z.number(),
-    ])
-    .refine((value) => {
-      try {
-        const d = new Decimal(value)
-        return d.isFinite() && (!positive || d.gt(0)) && d.dp() <= places && d.e < whole
-      } catch {
-        return false
-      }
-    }, 'Input should be a valid decimal')
+function decimal(field) {
+  return z.union([z.string(), z.number()]).transform((value, ctx) => {
+    try {
+      return validate(value, field).toFixed()
+    } catch (error) {
+      ctx.addIssue({ code: 'custom', message: error.message })
+      return z.NEVER
+    }
+  })
 }
-const amount = decimal(13, 6)
+const amount = decimal('amount')
 export const ledger = z.strictObject({
   name,
   type: text,
@@ -92,7 +83,7 @@ export const batch = z.strictObject({
 export const quote = z.strictObject({
   base_currency: currency,
   quote_currency: currency,
-  rate: decimal(14, 16, true),
+  rate: decimal('rate'),
   rate_date: date,
   source: name,
 })

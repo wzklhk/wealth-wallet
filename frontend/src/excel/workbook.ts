@@ -1,9 +1,9 @@
 import { appendTemplate, mapTemplate, templateSheet } from '../../../shared/domain/templates.js'
-import Decimal from 'decimal.js'
+import { D as Decimal } from '../../../shared/domain/numeric.js'
 import { unzipSync } from 'fflate'
 import { ApiError, check, money } from '../../../shared/domain/common.js'
 import { flag, snapshot as snapshotSchema } from '../../../shared/domain/schemas.js'
-import { moduleRows, selectModule, readWorkbook, workbook, snapshots, rates, records } from '../../../shared/domain/workbook-format.js'
+import { importColumn, moduleRows, selectModule, readWorkbook, workbook, snapshots, rates, records } from '../../../shared/domain/workbook-format.js'
 import { i18n, importSheetLabel } from '../i18n'
 import type { Language } from '../types'
 import { account, emptyWallet, ledger, message, rate, record, snapshot, type WalletData } from './model'
@@ -66,8 +66,9 @@ function parseRows(rows: Entry[], title: string, prior?:WalletData) {
         ledger_id: lookup(ledgers, ledger_key, 'ledger_key'),
         account_id: account_key == null ? null : lookup(accounts, account_key, 'account_key').id })
     } catch (error) {
-      throw Error(i18n.global.t(column ? 'settings.importCell' : 'settings.importRow',
-        { sheet: importSheetLabel(sheet), row: number, column, message: message(error) }))
+      const location = importColumn(sheet, column, error)
+      throw Error(i18n.global.t(location ? 'settings.importCell' : 'settings.importRow',
+        { sheet: importSheetLabel(sheet), row: number, column: location, message: message(error) }))
     }
   }
   return data

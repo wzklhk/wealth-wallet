@@ -1,7 +1,6 @@
-import Decimal from 'decimal.js'
+import { D as Decimal, format } from './numeric.js'
 import precision from './currencies.json' with { type: 'json' }
 
-Decimal.set({ precision: 384, rounding: Decimal.ROUND_HALF_EVEN })
 export class ApiError extends Error {
   constructor(status, message) {
     super(message)
@@ -46,7 +45,7 @@ export function monthEnd(day) {
 }
 export const currencies = Object.keys(precision)
 export function minor(amount, currency) {
-  const value = new Decimal(amount).mul(10 ** precision[currency])
+  const value = new Decimal(amount).mul(new Decimal(10).pow(precision[currency]))
   check(
     value.isInteger() && value.abs().lte('9223372036854775807'),
     422,
@@ -54,8 +53,8 @@ export function minor(amount, currency) {
   )
   return value.toFixed(0)
 }
-export const show = (value, currency) => new Decimal(value).toFixed(precision[currency])
-export const major = (value, currency) => show(new Decimal(value).div(10 ** precision[currency]), currency)
+export const show = (value, currency) => format(value, precision[currency])
+export const major = (value, currency) => show(new Decimal(value).div(new Decimal(10).pow(precision[currency])), currency)
 export function money(row) {
   if (!row) return null
   const field = 'balance' in row ? 'balance' : 'amount'

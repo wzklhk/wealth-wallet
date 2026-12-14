@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js'
+import { D as Decimal } from '@wallet/domain/numeric.js'
 import { config } from './config.js'
 import { database, transaction } from './db.js'
 import { migrate } from './migrate.js'

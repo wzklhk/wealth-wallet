@@ -39,7 +39,9 @@ public class WalletDbTest {
         try {
             var data = new JSONObject("{ledgers:[{id:1}],accounts:[{id:1,ledger_id:1}],"
                 + "snapshots:[{id:1,account_id:1,snapshot_date:'2025-01-01',balance:'9007199254740993'}],"
-                + "templates:[{id:'0001',name:'家庭'}],records:[],rates:[]}");
+                + "templates:[{id:'0001',name:'家庭'}],records:[{id:1,ledger_id:1,"
+                + "record_date:'2025-01-01',amount:'-99999999999999999'}],"
+                + "rates:[{id:1,rate:'7.1234567890123456'}]}");
             try (var store = new WalletDb(context,name)) {
                 assertEquals(0,store.read().getInt("revision"));
                 store.write(0,data);
@@ -51,6 +53,8 @@ public class WalletDbTest {
                 assertEquals(1,saved.getInt("revision"));
                 var wallet = saved.getJSONObject("data");
                 assertEquals("家庭",wallet.getJSONArray("templates").getJSONObject(0).getString("name"));
+                assertEquals("-99999999999999999",wallet.getJSONArray("records").getJSONObject(0).getString("amount"));
+                assertEquals("7.1234567890123456",wallet.getJSONArray("rates").getJSONObject(0).getString("rate"));
                 assertEquals("9007199254740993",wallet.getJSONArray("snapshots").getJSONObject(0).getString("balance"));
             }
         } finally { context.deleteDatabase(name); }

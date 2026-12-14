@@ -1,3 +1,4 @@
+import { normalize } from '@wallet/domain/numeric.js'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import Fastify from 'fastify'
@@ -129,7 +130,7 @@ export async function createApp(cfg = config(), web = undefined) {
     app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
       try {
         const parsed = json.parse(body, (key, value, context) =>
-          typeof value === 'number' && ['balance', 'amount', 'rate'].includes(key) ? context.source : value,
+          typeof value === 'number' && ['balance', 'amount', 'rate'].includes(key) ? normalize(context.source, key, true) : value,
         )
         done(null, parsed)
       } catch {

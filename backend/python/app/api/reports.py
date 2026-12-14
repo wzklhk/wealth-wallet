@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ..numeric import CALC, RATIO
 from ..schemas import Currency
 from ..security import DB, Viewer, account_access
 from ..services.money import decimal_text
@@ -84,11 +85,10 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
             point["allocations"] = asset_allocations(snapshot, include_shares=True)
         history.append(point)
     current_finance = finance_totals(db, ids, end.replace(day=1), end, code, **finance_options)
-    with localcontext() as arithmetic:
-        arithmetic.prec = 384
+    with localcontext(CALC):
         current, before = report["net_worth"], previous["net_worth"]
         change = Decimal(current) - Decimal(before) if current is not None and before is not None else None
-        growth = (change / Decimal(before)).quantize(Decimal("0.0001")) if change is not None and Decimal(before) > 0 else None
+        growth = (change / Decimal(before)).quantize(RATIO) if change is not None and Decimal(before) > 0 else None
     return {
         **report, **current_finance, "history": history, "allocations": asset_allocations(report),
         "history_granularity": granularity,

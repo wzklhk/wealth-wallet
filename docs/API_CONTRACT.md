@@ -9,3 +9,5 @@
 - GET 和 PUT /analysis-templates 使用当前用户和 `{revision,items}`，冲突返回 409。GET /exports/xlsx 和 POST /imports 接受 [scope](EXCEL_SCHEMA.md)。
 - GET /dashboard 和 /analytics 使用 start、day、granularity 和可重复 ledger_id 等参数，/analytics/balance-sheet 返回时点评估。GET /exports/xlsx 及 multipart POST /imports 用于跨模式交换。preview 默认为 true，saved 和 errors 表示实际导入结果。GET /exports/json 用于读取。
 - 先分别运行两种服务模式的 test，再构建一次服务前端，运行 `node scripts/contract-test.mjs`。测试使用临时 SQLite、回环端口 18886/18887 和随机密码，需两端依赖。覆盖方法与路径集合、会话、错误、CRUD、余额、报表、双向切换和端口释放。可传入空测试目录进行额外工作簿交换，勿传入个人数据目录。
+
+金额、余额和汇率优先传十进制字符串，兼容未加引号的 JSON 数值。仅数值来源可能触发受限尾差处理，见[精度规范](NUMERIC_PRECISION_SPEC.md)。返回财务数值使用十进制字符串或业务定义的 null。

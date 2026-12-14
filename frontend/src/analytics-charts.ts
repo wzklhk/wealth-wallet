@@ -1,5 +1,10 @@
+import { compare } from '../../shared/domain/numeric.js'
 import { isGridColumns, type GridColumns } from './grid-layout'
 import type { History } from './types'
+
+export function positive(value: string | undefined | null) {
+  return value != null && compare(value, '0') > 0
+}
 
 export const chartTypes = ['bar', 'line', 'pie', 'area', 'share', 'treemap'] as const
 export type ChartType = typeof chartTypes[number]
@@ -84,7 +89,7 @@ export function normalizeChartWorkspace(saved: unknown): ChartWorkspace {
 export function allocationHistory(points: Pick<History, 'allocations'>[], dimension: AllocationDimension, asShare: boolean) {
   const months = points.map(point => {
     const groups = new Map((point.allocations?.[dimension] || []).map(item => [item.name, item]))
-    const hasValues = [...groups.values()].some(item => asShare ? item.share !== null : Number(item.amount) > 0)
+    const hasValues = [...groups.values()].some(item => asShare ? item.share !== null : positive(item.amount))
     return { groups, hasValues }
   })
   const names = new Set(months.flatMap(month => [...month.groups.keys()]))
@@ -95,5 +100,5 @@ export function allocationHistory(points: Pick<History, 'allocations'>[], dimens
       const item = groups.get(name)
       return item ? (asShare ? item.share : item.amount) : '0'
     }),
-  })).filter(series => series.values.some(value => Number(value) > 0))
+  })).filter(series => series.values.some(positive))
 }

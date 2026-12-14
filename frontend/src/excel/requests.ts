@@ -1,5 +1,5 @@
 import { collection } from '../../../shared/domain/templates.js'
-import Decimal from 'decimal.js'
+import { D as Decimal } from '../../../shared/domain/numeric.js'
 import { check, currencies, groupBy, money, show } from '../../../shared/domain/common.js'
 import { batch } from '../../../shared/domain/schemas.js'
 import { calculateReport, reportRange, valuation } from '../../../shared/domain/report-engine.js'

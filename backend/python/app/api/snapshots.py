@@ -3,6 +3,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import literal, select
 
+from .decimal_route import DecimalRoute
 from ..models import Account, Ledger, Membership, Snapshot, User
 from ..schemas import SnapshotBatch, SnapshotData
 from ..security import DB, WRITERS, Viewer, ledger_access
@@ -10,7 +11,7 @@ from ..services.entries import latest_snapshot, money_values, save_snapshot, sna
 from ..services.money import as_major, decimal_text, quantize
 from ..services.reporting import pick_ledgers, valuation
 
-router = APIRouter(tags=["Snapshots"])
+router = APIRouter(route_class=DecimalRoute, tags=["Snapshots"])
 
 
 def snapshot_scope(query, user: User):

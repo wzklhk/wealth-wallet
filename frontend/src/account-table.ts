@@ -1,3 +1,4 @@
+import { compare as compareDecimal } from '../../shared/domain/numeric.js'
 import type { Account, Position } from './types'
 
 export type AccountColumn = 'name' | 'type' | 'currency' | 'balance' | 'converted' | 'snapshot'
@@ -18,22 +19,8 @@ export function emptyAccountFilters() {
 
 const decimalPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
-function decimalParts(value: string) {
-  const [whole, fraction = ''] = value.split('.')
-  return { units: BigInt(whole + fraction), scale: fraction.length }
-}
-
-function compareDecimal(left: string, right: string) {
-  const a = decimalParts(left)
-  const b = decimalParts(right)
-  const scale = Math.max(a.scale, b.scale)
-  const leftUnits = a.units * 10n ** BigInt(scale - a.scale)
-  const rightUnits = b.units * 10n ** BigInt(scale - b.scale)
-  return leftUnits < rightUnits ? -1 : leftUnits > rightUnits ? 1 : 0
-}
-
 export function validateAmountRange({ from, to }: AccountRange) {
-  if ([from, to].some(value => value && !decimalPattern.test(value))) return 'accounts.invalidAmount'
+  if ([from, to].some(value => value && (value.length > 400 || !decimalPattern.test(value)))) return 'accounts.invalidAmount'
   if (from && to && compareDecimal(from, to) > 0) return 'accounts.invalidAmountRange'
 }
 

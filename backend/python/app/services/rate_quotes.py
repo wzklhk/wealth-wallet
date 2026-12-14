@@ -1,12 +1,13 @@
 import json
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import InvalidOperation
 from http.client import HTTPException as HTTPClientError
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
 
+from ..numeric import NumberToken
 from ..schemas import RateQuote
 
 FRANKFURTER = "https://api.frankfurter.dev/v2/rate"
@@ -30,7 +31,7 @@ def fetch_reference_rate(base: str, quote: str, day: date) -> RateQuote:
     if len(body) > MAX_QUOTE_BYTES:
         raise HTTPException(502, "The reference rate provider returned an invalid quote")
     try:
-        data = json.loads(body, parse_float=Decimal)
+        data = json.loads(body, parse_float=NumberToken)
         result = RateQuote(base_currency=data["base"], quote_currency=data["quote"], rate_date=data["date"],
                            rate=data["rate"], source="Frankfurter")
     except (InvalidOperation, KeyError, TypeError, ValueError) as error:

@@ -1,6 +1,6 @@
 import { appendTemplate, mapTemplate, templateSheet } from '@wallet/domain/templates.js'
-import { moduleRows } from './workbook-format.js'
-import Decimal from 'decimal.js'
+import { importColumn, moduleRows } from './workbook-format.js'
+import { D as Decimal } from '@wallet/domain/numeric.js'
 import { z } from 'zod'
 import { ledgerAccess, memberLedgers, writers } from './access.ts'
 import { addAccount, addLedger } from './catalog.js'
@@ -156,7 +156,7 @@ export async function importData({ db, user, req }) {
       else if (error instanceof ApiError) message = error.message
       else if (constraint(error)) message = 'Database constraint violation'
       else throw error
-      errors.push({ sheet: entry.sheet, row: entry.number, column: entry.column, message })
+      errors.push({ sheet: entry.sheet, row: entry.number, column: importColumn(entry.sheet, entry.column, error), message })
       if (errors.length >= 100) break
     }
   }

@@ -80,7 +80,7 @@ def xlsx_bytes(data: dict, *, include_reports=False, language: str = DEFAULT_LAN
     configs = book.create_sheet(templates.SHEET)
     configs.append(["id", "part", "parts", "config_json"])
     for item in data.get(templates.SHEET, []):
-        raw = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        raw = json.dumps(item, ensure_ascii=True, separators=(",", ":"))
         parts = [raw[i:i+15000] for i in range(0, len(raw), 15000)]
         for i, chunk in enumerate(parts, 1):
             configs.append([item["id"], i, len(parts), chunk])
@@ -178,8 +178,10 @@ def uploaded_rows(content: bytes, filename: str, mapping: dict) -> list:
 
                     def clean_rows():
                         for row in sheet.iter_rows():
-                            if any(cell.data_type in ("f", "e") for cell in row):
-                                raise HTTPException(422, f"{name}: use values instead of formulas or error cells")
+                            for cell in row:
+                                if cell.data_type in ("f", "e"):
+                                    raise HTTPException(422, f"{name}: row {cell.row} column {cell.coordinate}: "
+                                                             "use values instead of formulas or error cells")
                             yield [cell.value for cell in row]
 
                     rows = clean_rows()
@@ -390,6 +392,8 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
                              "message": str(error.detail) if isinstance(error, HTTPException) else "Database constraint violation"})
         else:
             continue
+        if column is None and problems[-1]["message"].startswith(("Amount exceeds ", "Enter a nonnegative amount")):
+            column = {SNAPSHOTS: "balance", "Financial Records": "amount"}.get(sheet)
         if column is not None:
             problems[-1]["column"] = column
         if len(problems) >= 100:

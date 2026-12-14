@@ -6,7 +6,7 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, TreemapSeriesO
 import type { GridComponentOption, LegendComponentOption, TooltipComponentOption } from 'echarts/components'
 import type { ComposeOption } from 'echarts/core'
 import { trendPointStyle } from '../balance-trend'
-import { allocationDimensions, allocationHistory, indicatorLabels, isSnapshotChart, type ChartSettings } from '../analytics-charts'
+import { positive, allocationDimensions, allocationHistory, indicatorLabels, isSnapshotChart, type ChartSettings } from '../analytics-charts'
 import { chartPalette } from '../chart-palette'
 import { formatDate, formatHistoryDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
@@ -42,7 +42,7 @@ const amountLabel = (amount: string | null | undefined) =>
   money(amount, props.report?.currency, wallet.language, wallet.hidden)
 const shareLabel = (value: string | null | undefined) => percentage(value, wallet.language, wallet.hidden)
 const allocation = computed(() => props.report?.allocations[dimension.value] || [])
-const slices = computed(() => allocation.value.filter(item => Number(item.amount) > 0))
+const slices = computed(() => allocation.value.filter(item => positive(item.amount)))
 const history = computed(() => props.report?.history || [])
 const historyGranularity = computed(() => props.report?.history_granularity ?? 'month')
 const series = computed(() => {

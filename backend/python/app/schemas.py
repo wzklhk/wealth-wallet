@@ -3,7 +3,8 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from .currencies import PRECISION
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from .numeric import POLICY, validate
+from pydantic import AfterValidator, BeforeValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .config import DEFAULT_CURRENCY, DEFAULT_LANGUAGE
 
@@ -26,8 +27,12 @@ ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1
 Description = Annotated[str, StringConstraints(max_length=2000)]
 Password = Annotated[str, StringConstraints(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)]
 ExistingPassword = Annotated[str, StringConstraints(min_length=1, max_length=PASSWORD_MAX_LENGTH)]
-Amount = Annotated[Decimal, Field(max_digits=19, decimal_places=6, allow_inf_nan=False)]
-Rate = Annotated[Decimal, Field(gt=0, max_digits=30, decimal_places=16, allow_inf_nan=False)]
+Amount = Annotated[Decimal, Field(max_digits=sum(POLICY["amount"].values()),
+                                  decimal_places=POLICY["amount"]["places"], allow_inf_nan=False),
+                   BeforeValidator(lambda value: validate(value, "amount"))]
+Rate = Annotated[Decimal, Field(gt=0, max_digits=sum(POLICY["rate"].values()),
+                                decimal_places=POLICY["rate"]["places"], allow_inf_nan=False),
+                 BeforeValidator(lambda value: validate(value, "rate"))]
 Role = Literal["OWNER", "EDITOR", "VIEWER"]
 Language = Literal["zh-CN", "en"]
 RecordType = Literal["INCOME", "EXPENSE", "INVESTMENT_GAIN", "INVESTMENT_LOSS",

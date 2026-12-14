@@ -36,6 +36,10 @@ const positions = new Map([
   [4, position(4, '0.00', 'MISSING')],
 ])
 
+it('compares long filter decimals without changing their precision', () => {
+  expect(validateAmountRange({ from: '1.' + '0'.repeat(360) + '1', to: '1' })).toBe('accounts.invalidAmountRange')
+})
+
 describe('account table', () => {
   it.each<[AccountColumn, number[], number[]]>([
     ['name', [2, 3, 1, 4], [1, 3, 2, 4]],
