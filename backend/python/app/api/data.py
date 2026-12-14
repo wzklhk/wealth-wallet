@@ -11,10 +11,33 @@ from ..db import SQLITE_ERRORS
 from ..maintenance import backup, sqlite_path
 from ..models import Account, Ledger, Membership
 from ..security import Admin, DB, Viewer, ledger_access
+from ..services import templates
 from ..services.workbooks import export_entries, import_entries, uploaded_rows, workbook_definitions, xlsx_bytes
 
 router = APIRouter(tags=["Import, export and backup"])
+MODULES = {"catalog": None, "rates": "Exchange Rates", "records": "Financial Records",
+           "snapshots": "Account Snapshots", "templates": templates.SHEET}
+
+
+def selected(scope):
+    if scope not in MODULES:
+        raise HTTPException(422, "Unknown module")
+    return [MODULES[scope]] + ([] if scope == "rates" else ["Ledgers", "Accounts"])
+
+
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/analysis-templates")
+def read_templates(db: DB, user: Viewer):
+    return templates.load(db, user)
+
+
+@router.put("/analysis-templates")
+def write_templates(db: DB, user: Viewer, body: templates.Collection):
+    value = templates.save(db, user, body)
+    db.commit()
+    return value
 
 
 @router.get("/imports/template")
@@ -30,7 +53,7 @@ def template(db: DB, user: Viewer, ledger_id: Annotated[int | None, Query(gt=0)]
 
 @router.post("/imports")
 def import_data(db: DB, user: Viewer, file: Annotated[UploadFile, File()],
-                preview: Annotated[bool, Form()] = True, mapping: Annotated[str, Form()] = "{}",
+                scope: Annotated[str, Form()] = "all", preview: Annotated[bool, Form()] = True, mapping: Annotated[str, Form()] = "{}",
                 ledger_id: Annotated[int | None, Form(gt=0)] = None):
     body = file.file.read(5_000_001)
     if len(body) > 5_000_000:
@@ -42,13 +65,16 @@ def import_data(db: DB, user: Viewer, file: Annotated[UploadFile, File()],
     except ValueError:
         raise HTTPException(422, "Field mapping must be a JSON object")
     rows = uploaded_rows(body, file.filename or "", columns)
+    if scope != "all":
+        keep = selected(scope)
+        rows = [r for r in rows if r[0] in keep]
     if not rows:
         raise HTTPException(422, "No import rows found")
     return import_entries(db, user, rows, preview=preview, ledger_id=ledger_id)
 
 
 @router.get("/exports/{format}")
-def export_data(format: str, db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query()] = None):
+def export_data(format: str, db: DB, user: Viewer, scope: str = "all", ledger_id: Annotated[list[int] | None, Query()] = None):
     if format not in ("xlsx", "json"):
         raise HTTPException(404, "Unknown export format")
     if ledger_id:
@@ -59,7 +85,29 @@ def export_data(format: str, db: DB, user: Viewer, ledger_id: Annotated[list[int
     data = export_entries(db, user, ledgers)
     headers = {"Content-Disposition": f'attachment; filename="wealth-wallet-{date.today()}.{format}"'}
     if format == "xlsx":
-        return Response(xlsx_bytes(data, include_reports=True, language=user.language), media_type=XLSX, headers=headers)
+        if not ledger_id and scope in ("all", "templates"):
+            items = templates.load(db, user)["items"]
+            parents = {row["ledger_key"] for row in data["Ledgers"]}
+            children = {row["account_key"] for row in data["Accounts"]}
+            for item in items:
+                q = item["query"]
+                q["ledgerIds"] = [f"L{key}" for key in q["ledgerIds"]]
+                if "accountId" in q:
+                    q["accountId"] = "A" + str(q["accountId"])
+                if not parents.issuperset(q["ledgerIds"]) or ("accountId" in q and q["accountId"] not in children):
+                    raise HTTPException(422, "Missing template ledger_key or account_key")
+            data[templates.SHEET] = items
+        if scope != "all":
+            keep = selected(scope)
+            if scope == "templates":
+                queries = [item["query"] for item in data.get(templates.SHEET, [])]
+                accounts = {q.get("accountId") for q in queries}
+                data["Accounts"] = [a for a in data["Accounts"] if a["account_key"] in accounts]
+                ledgers = {key for q in queries for key in q["ledgerIds"]} | {a["ledger_key"] for a in data["Accounts"]}
+                data["Ledgers"] = [row for row in data["Ledgers"] if row["ledger_key"] in ledgers]
+            data = {k: v for k, v in data.items() if k in keep}
+            data["scope"] = scope
+        return Response(xlsx_bytes(data, include_reports=scope == "all", language=user.language), media_type=XLSX, headers=headers)
     return JSONResponse(jsonable_encoder(data), headers=headers)
 
 

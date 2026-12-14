@@ -1,11 +1,13 @@
 import { createReadStream } from 'node:fs'
 import { basename } from 'node:path'
+import { collection, templateSheet, mapTemplate } from '@wallet/domain/templates.js'
 import { z } from 'zod'
 import { ledgerAccess, memberLedgers } from './access.ts'
 import { check, money, pick, today, ApiError, monthStart } from './common.js'
 import { sqlite } from './db.js'
 import { currentRates } from './entries.js'
 import { reportData, valuation, periods, finance } from './reports.js'
+import { selectModule } from './workbook-format.js'
 import { sheets, reports, snapshots, records, rates, workbook } from './workbooks.js'
 import { importData } from './imports.js'
 import { backup } from './maintenance.js'
@@ -52,9 +54,26 @@ function attachment(reply, name, type) {
   reply.header('Content-Disposition', `attachment; filename="${name}"`).type(type)
 }
 export function dataRoutes(route) {
+  route('GET', '/analysis-templates', {}, ({user}) => JSON.parse(user.analysis_json || '{"revision":0,"items":[]}'))
+  route('PUT', '/analysis-templates', {body: z.strictObject({revision:z.int().nonnegative(), items:collection})},
+    async ({db,user,body}) => {
+      const prior = JSON.parse(user.analysis_json || '{"revision":0,"items":[]}')
+      check(body.revision === prior.revision, 409, 'Templates changed. Reload before saving.')
+      for (const {query:q} of body.items) {
+        for (const id of q.ledgerIds) await ledgerAccess(db,user,id)
+        if (q.accountId) {
+          const account = await db('accounts').where({id:q.accountId}).first()
+          check(account,422,'Missing template account')
+          await ledgerAccess(db,user,account.ledger_id)
+        }
+      }
+      const value = {revision:prior.revision+1, items:body.items}
+      await db('users').where({id:user.id}).update({analysis_json:JSON.stringify(value)})
+      return value
+    })
   route('POST', '/imports', {}, importData)
   for (const template of [true, false]) {
-    const query = z.object({ ledger_id: template ? s.queryId.optional() : s.ids })
+    const query = z.object({ scope:z.string().optional(), ledger_id: template ? s.queryId.optional() : s.ids })
     route(
       'GET',
       template ? '/imports/template' : '/exports/:format',
@@ -67,13 +86,20 @@ export function dataRoutes(route) {
           ? await Promise.all(ids.map((id) => ledgerAccess(db, user, id)))
           : await memberLedgers(db, user).orderBy('l.id')
         const data = await exportData(db, user, ledgers, template)
+        if (!template && !ids && format === 'xlsx' && (!query.scope || ['templates','all'].includes(query.scope))) {
+          const items = JSON.parse(user.analysis_json || '{"items":[]}').items
+          const parents = new Set(data.Ledgers.map(l=>l.ledger_key))
+          const children = new Set(data.Accounts.map(a=>a.account_key))
+          data[templateSheet] = items.map(t=>mapTemplate(t,
+            id=>parents.has('L'+id) && 'L'+id, id=>children.has('A'+id) && 'A'+id))
+        }
         return async () => {
           const filename = `wealth-wallet-${template ? 'template' : today()}.${format}`
           if (format === 'json') {
             attachment(reply, filename, 'application/json')
             return data
           }
-          const buffer = await workbook(data, user.language, !template)
+          const buffer = await workbook(selectModule(data,query.scope), user.language, !template && (!query.scope || query.scope==='all'))
           attachment(reply, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
           return buffer
         }

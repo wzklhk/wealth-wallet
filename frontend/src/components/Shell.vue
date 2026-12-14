@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { android, source } from "../config/capabilities"
 import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -61,6 +62,7 @@ async function logout() {
           <button class="icon-button mobile-menu" :aria-label="t('navigation.toggleNavigation')" @click="open = !open"><component :is="open ? X : Menu" :size="21" /></button>
           <span class="breadcrumb-root">{{ t('navigation.workspace') }}</span><ChevronRight class="breadcrumb-root" :size="14" /><strong>{{ activeTitle }}</strong>
         </div>
+        <RouterLink v-if="android" to="/settings" class="muted">{{ source.mode === 'local' ? 'SQLite' : 'Remote' }}</RouterLink>
         <slot name="file" />
         <div class="top-actions">
           <LanguageMenu :model-value="wallet.language"

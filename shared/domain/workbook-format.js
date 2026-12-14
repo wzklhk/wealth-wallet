@@ -1,3 +1,4 @@
+import { templateSheet } from './templates.js'
 import Excel from 'exceljs'
 import { check, groupBy, iso } from './common.js'
 import * as s from './schemas.js'
@@ -81,9 +82,32 @@ function snapshotTable(data, en) {
   }
   return [[en ? 'Date' : '时间', ...keys.keys()], ...table.values()]
 }
+export function moduleRows(rows,scope) {
+  if (!scope || scope==='all') return rows
+  const selected=selectModule({},scope)
+  return rows.filter(entry=>Object.hasOwn(selected,entry.sheet))
+}
+
+export function selectModule(data,scope) {
+  if (!scope || scope === 'all') return data
+  check(['catalog','rates','records','snapshots','templates'].includes(scope),422,'Unknown module')
+  const result = {scope}
+  if (scope !== 'rates') Object.assign(result,{Ledgers:data.Ledgers,Accounts:data.Accounts})
+  const name = {rates,records,snapshots,templates:templateSheet}[scope]
+  if (name) result[name] = data[name]
+  if (scope==='templates' && data[templateSheet]) {
+    const queries=data[templateSheet].map(t=>t.query)
+    const accounts=new Set(queries.map(q=>q.accountId))
+    result.Accounts=data.Accounts.filter(a=>accounts.has(a.account_key))
+    const ledgers=new Set([...queries.flatMap(q=>q.ledgerIds),...result.Accounts.map(a=>a.ledger_key)])
+    result.Ledgers=data.Ledgers.filter(l=>ledgers.has(l.ledger_key))
+  }
+  return result
+}
+
 export async function workbook(data, language, includeReports = false) {
   const book = new Excel.Workbook()
-  book.subject = 'Wealth Wallet v1'
+  book.subject = 'Wealth Wallet v2'
   const en = language === 'en'
   for (const [name, keys] of Object.entries(includeReports ? { ...sheets, ...reports } : sheets)) {
     const sheet = book.addWorksheet(name, {
@@ -110,6 +134,14 @@ export async function workbook(data, language, includeReports = false) {
       )
     })
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: sheet.rowCount, column: sheet.columnCount } }
+  }
+  const metadata = book.addWorksheet('Metadata')
+  metadata.addRows([['version','exported_at','scope'],[2,new Date().toISOString(),data.scope || 'all']])
+  const configs = book.addWorksheet(templateSheet)
+  configs.addRow(['id','part','parts','config_json'])
+  for (const item of data[templateSheet] || []) {
+    const parts = JSON.stringify(item).match(/[\s\S]{1,15000}/gu)
+    parts.forEach((part,i) => configs.addRow([item.id,i+1,parts.length,part]))
   }
   return book.xlsx.writeBuffer()
 }
@@ -207,14 +239,16 @@ export function readRows(name, rows, mapping, result, csv = false) {
 export async function readWorkbook(buffer, mapping = {}) {
   const book = new Excel.Workbook()
   await book.xlsx.load(buffer)
-  check(!book.subject?.startsWith('Wealth Wallet v') || book.subject === 'Wealth Wallet v1', 422, 'Unsupported wallet version')
+  check(!book.subject?.startsWith('Wealth Wallet v') || ['Wealth Wallet v1','Wealth Wallet v2'].includes(book.subject), 422, 'Unsupported wallet version')
   check(
     Object.keys(sheets).some((name) => book.getWorksheet(name)),
     422,
     'Workbook has no recognized import sheets',
   )
   const result = []
-  for (const name of Object.keys(sheets)) {
+  const metadata = book.getWorksheet('Metadata')
+  if (metadata) check(metadata.getCell('A2').value === 2,422,'Unsupported wallet version')
+  for (const name of [...Object.keys(sheets),templateSheet]) {
     const sheet = book.getWorksheet(name)
     if (!sheet) continue
     check(sheet.rowCount <= 5001, 422, name + ': maximum 5000 rows')
@@ -232,7 +266,27 @@ export async function readWorkbook(buffer, mapping = {}) {
       })
       rows.push(values)
     })
-    result.push(...readRows(name, rows, mapping, result))
+    if (name !== templateSheet) result.push(...readRows(name, rows, mapping, result))
+    else {
+      check(rows[0]?.slice(0,4).join() === 'id,part,parts,config_json',422,'Invalid template header')
+      let json = '', key, size, index = 0
+      for (let i=1;i<rows.length;i++) {
+        const [id,part,total,chunk] = rows[i]
+        if (!index) { key=id; size=total }
+        const error = name + ' row ' + (i+1) + ': invalid config_json'
+        check(id===key && size===total && part===++index && typeof chunk==='string',422,error)
+        json += chunk
+        if (part === total) {
+          let data
+          try { data=JSON.parse(json) } catch { check(false,422,error) }
+          check(data?.id === key,422,error)
+          result.push({sheet:name,number:i+1,data})
+          index=0
+          json=''
+        }
+      }
+      check(!index,422,'Incomplete template config_json')
+    }
   }
   return result
 }

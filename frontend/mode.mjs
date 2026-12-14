@@ -17,7 +17,7 @@ export function runtime(overrides = process.env, { dev = false } = {}) {
     return raw.toLowerCase() === 'true'
   }
   const legacy = env.APP_MODE === undefined && flag('VITE_EXCEL_MODE')
-  const local = choose('APP_MODE', legacy ? 'standalone' : 'server', ['server', 'standalone']) === 'standalone'
+  const local = choose('APP_MODE', legacy ? 'standalone' : 'server', ['server', 'standalone','android']) === 'standalone'
   const open = flag('AUTO_OPEN_BROWSER')
   const host = (key, fallback) => {
     const h = env[key] ?? fallback
@@ -34,6 +34,16 @@ export function runtime(overrides = process.env, { dev = false } = {}) {
     const frontHost = host('FRONTEND_HOST', env.APP_HOST ?? '127.0.0.1')
     const frontPort = port('FRONTEND_PORT', env.APP_PORT ?? 8888)
     return { frontHost, frontPort, web: address(frontHost, frontPort) }
+  }
+  if (env.APP_MODE === 'android') {
+    const buildType = choose('ANDROID_BUILD_TYPE','debug',['debug','release'])
+    const output = choose('ANDROID_OUTPUT','apk',['apk','aab','both'])
+    const source = choose('ANDROID_DEFAULT_DATA_MODE','local',['local','remote'])
+    const server = env.ANDROID_DEFAULT_SERVER_URL || ''
+    if (buildType==='debug' && output!=='apk') throw Error('Debug supports APK only')
+    if ((server || source==='remote') && (!URL.canParse(server) || !/^https:\/\/[^@/?#]+\/?$/.test(server)))
+      throw Error('ANDROID_DEFAULT_SERVER_URL must be an HTTPS origin')
+    return {android:true,local:false,buildType,output,source,server,outDir:resolve(root,'frontend/dist-android')}
   }
   if (local) {
     const storage = choose('STANDALONE_STORAGE', 'file', ['file', 'indexeddb'])

@@ -1,3 +1,5 @@
+import { appendTemplate, mapTemplate, templateSheet } from '@wallet/domain/templates.js'
+import { moduleRows } from './workbook-format.js'
 import Decimal from 'decimal.js'
 import { z } from 'zod'
 import { ledgerAccess, memberLedgers, writers } from './access.ts'
@@ -30,7 +32,7 @@ async function parseUpload(req) {
     422,
     'Field mapping must be a JSON object',
   )
-  const rows = await uploaded(buffer, filename, mapping)
+  const rows = moduleRows(await uploaded(buffer, filename, mapping),fields.get('scope'))
   check(rows.length, 422, 'No import rows found')
   const options = z
     .object({ preview: s.flag.optional(), ledger_id: s.queryId.optional() })
@@ -51,6 +53,8 @@ function keyFor(map, value) {
 export async function importData({ db, user, req }) {
   const { rows, preview = true, ledger_id } = await parseUpload(req)
   const counts = Object.fromEntries(Object.keys(sheets).map((name) => [name, { created: 0, existing: 0 }]))
+  const templates = JSON.parse(user.analysis_json || '{"revision":0,"items":[]}')
+  if (rows.some(r=>r.sheet===templateSheet)) counts[templateSheet]={created:0,existing:0}
   const errors = [],
     ledgers = new Map(),
     accounts = new Map(),
@@ -68,6 +72,11 @@ export async function importData({ db, user, req }) {
     targetAccounts = Map.groupBy(await db('accounts').where({ ledger_id }), (a) => a.name)
   }
   async function apply(tx, { sheet, data, column }) {
+    if (sheet === templateSheet) {
+      check(Array.isArray(data.query?.ledgerIds),422,'Invalid template query')
+      const item = mapTemplate(data, key=>ledgers.get(key)?.id, key=>accounts.get(key)?.id)
+      return appendTemplate(templates.items,item)
+    }
     if (sheet === 'Ledgers') {
       const { ledger_key, ...fields } = data
       const key = keyFor(ledgers, ledger_key)
@@ -153,5 +162,9 @@ export async function importData({ db, user, req }) {
   }
   const result = { preview, saved: !preview && !errors.length, counts, errors }
   if (!result.saved) throw new Preview(result)
+  if (counts[templateSheet]?.created) {
+    templates.revision++
+    await db('users').where({id:user.id}).update({analysis_json:JSON.stringify(templates)})
+  }
   return result
 }

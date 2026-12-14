@@ -22,3 +22,16 @@ createApp(App).use(createPinia()).use(router).use(i18n)
   .component('ElOption', ElOption)
   .component('ElSelect', ElSelect)
   .mount('#app')
+
+if (import.meta.env.WALLET_ANDROID === 'true') {
+  Object.assign(window,{walletBack() {
+    const overlay = [...document.querySelectorAll<HTMLElement>('.el-message-box__close, .el-dialog__headerbtn, .mobile-scrim')]
+      .filter(el=>el.getClientRects().length).at(-1)
+    if (overlay) { overlay.click(); return true }
+    if (router.currentRoute.value.path !== '/') { router.back(); return true }
+    return false
+  }})
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden) window.dispatchEvent(new Event('wallet-resume'))
+  })
+}

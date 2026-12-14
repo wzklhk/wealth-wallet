@@ -7,24 +7,27 @@ import { singleFile } from './single-file'
 export default defineConfig(({ command }) => {
   const cfg = runtime(process.env, { dev: command === 'serve' })
   const standalone = cfg.local
-  const adapter = standalone ? 'local' : 'api'
+  const adapter = cfg.android ? 'android' : standalone ? 'local' : 'api'
   return {
     envFile: false, envPrefix: [],
     base: standalone ? './' : '/',
     plugins: [vue(), standalone && singleFile()],
     define: {
+      'import.meta.env.WALLET_ANDROID': JSON.stringify(String(!!cfg.android)),
+      'import.meta.env.WALLET_SOURCE': JSON.stringify(cfg.source || ''),
+      'import.meta.env.WALLET_SERVER': JSON.stringify(cfg.server || ''),
       'import.meta.env.WALLET_LOCAL': JSON.stringify(String(standalone)),
-      'import.meta.env.WALLET_STORAGE': JSON.stringify(cfg.local ? cfg.storage : ''),
+      'import.meta.env.WALLET_STORAGE': JSON.stringify('storage' in cfg ? cfg.storage : ''),
     },
     resolve: { dedupe: ['decimal.js','exceljs','zod'],
       alias: { '#wallet-adapter': resolve(root, 'frontend/src/repositories/' + adapter + '.ts') } },
     server: {
       host: cfg.frontHost, port: cfg.frontPort, strictPort: true,
       fs: { allow: [resolve(root, 'frontend'), resolve(root, 'shared/domain')] },
-      proxy: standalone ? undefined : { '/api': new URL(cfg.api!).origin },
+      proxy: standalone || cfg.android ? undefined : { '/api': new URL(cfg.api!).origin },
     },
     build: {
-      outDir: cfg.outDir, emptyOutDir: false,
+      outDir: cfg.outDir, emptyOutDir: !!cfg.android,
       rollupOptions: standalone ? {} : {
         output: { manualChunks: id => id.includes('/node_modules/zrender/') ? 'chart-renderer' : undefined },
       },

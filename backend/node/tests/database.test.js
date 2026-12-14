@@ -89,7 +89,7 @@ test('migrations preserve legacy debt, currency, ownership and foreign keys', as
     await db('alembic_version').update({ version_num: '0002' })
     await migrate(db)
     await migrate(db)
-    assert.equal((await db('alembic_version').first()).version_num, '0007')
+    assert.equal((await db('alembic_version').first()).version_num, '0008')
     assert.equal((await db('users').first()).display_name, 'Administrator')
     assert.deepEqual(await db('accounts').orderBy('id').select('currency'), [
       { currency: 'JPY' },

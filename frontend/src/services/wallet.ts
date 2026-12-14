@@ -17,8 +17,9 @@ export const walletService = {
   details: <T>(id:number) => repo.get<T>('/snapshots/' + id),
   template: (id?:number) => repo.download('/imports/template' + (id ? '?ledger_id=' + id : ''), 'wealth-wallet-template.xlsx'),
   backup: () => repo.download('/backups','wealth-wallet.sqlite3'),
-  exportFile: (format:string, ids:number[]) => {
+  exportFile: (format:string, ids:number[], scope='all') => {
     const query = new URLSearchParams(ids.map(id => ['ledger_id',String(id)]))
+    if (scope !== 'all') query.set('scope',scope)
     return repo.download('/exports/' + format + (query.size ? '?' + query : ''), 'wealth-wallet.' + format)
   },
   accounts: <T>(options: QueryOptions) => repo.get<T>('/accounts', options),

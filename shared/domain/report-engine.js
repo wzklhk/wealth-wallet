@@ -10,6 +10,10 @@ export function periods(start, end, unit = 'month') {
   while (start <= end) {
     let last = start
     if (unit === 'year') last = start.slice(0, 4) + '-12-31'
+    if (unit === 'quarter') {
+      const month = Math.ceil(Number(start.slice(5, 7)) / 3) * 3
+      last = monthEnd(start.slice(0, 5) + String(month).padStart(2, '0') + '-01')
+    }
     if (unit === 'month') last = monthEnd(start)
     if (unit === 'week') last = shift(start, (7 - new Date(start).getUTCDay()) % 7)
     result.push([start, minimum(last, end)])

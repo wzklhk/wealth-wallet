@@ -62,7 +62,7 @@ export function reportRoutes(route) {
     account_type: z.string().optional(),
     ledger_type: z.string().optional(),
     include_allocation_history: s.flag.optional(),
-    granularity: z.enum(['day', 'week', 'month', 'year']).default('month'),
+    granularity: z.enum(['day', 'week', 'month', 'quarter', 'year']).default('month'),
   })
   for (const path of ['/dashboard', '/analytics']) route('GET', path, { query }, dashboard)
 }

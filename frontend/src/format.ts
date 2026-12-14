@@ -30,6 +30,10 @@ export function formatDate(value: string | null | undefined, locale: string, mon
 }
 
 export function formatHistoryDate(value: string, locale: string, granularity: HistoryGranularity) {
+  if (granularity === 'quarter') {
+    const number = Math.ceil(Number(value.slice(5,7))/3)
+    return value.slice(0,4) + (locale.startsWith('zh') ? '年第' + number + '季度' : ' Q' + number)
+  }
   return granularity === 'year' ? formatCalendarDate(value, locale, { year: 'numeric' })
     : formatDate(value, locale, granularity === 'month')
 }

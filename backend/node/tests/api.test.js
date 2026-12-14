@@ -300,3 +300,23 @@ test('CSV preview, error rollback and literal duplicate account headers in XLSX'
   assert.equal(imported.counts['Account Snapshots'].existing, 5)
   assert.equal(imported.counts.Accounts.existing, 4)
 })
+
+test('private analysis revisions, relogin, access checks and atomic import',async t=>{
+  const {admin,visitor}=await setup(t)
+  const {workspaces}=await import('../../../scripts/workspaces.mjs')
+  const path='/analysis-templates'
+  await admin.account(await admin.ledger())
+  const items=workspaces()
+  await admin.call('PUT',path,{revision:0,items})
+  await admin.post('/users',{username:'reader',password,display_name:'Reader'})
+  await visitor.login('reader')
+  assert.deepEqual((await visitor.get(path)).items,[])
+  await visitor.call('PUT',path,{revision:0,items},404)
+  await admin.call('POST','/auth/logout',undefined,204)
+  await admin.login()
+  assert.deepEqual((await admin.get(path)).items,items)
+  const file=(await admin.request('GET','/exports/xlsx')).rawPayload
+  await admin.call('PUT',path,{revision:1,items:[]})
+  assert.equal((await admin.upload(file,'backup.xlsx',{preview:false})).saved,true)
+  assert.deepEqual((await admin.get(path)).items,items)
+})

@@ -18,7 +18,7 @@ function schema(client) {
   const archived = 'is_archived BOOLEAN NOT NULL, archived_at DATE'
   return {
     users: `id ${pk}, username VARCHAR(64) NOT NULL UNIQUE, password_hash TEXT NOT NULL,
- display_name TEXT NOT NULL, base_currency TEXT NOT NULL, language TEXT NOT NULL,
+ analysis_json ${mysql ? "LONGTEXT" : "TEXT"}, display_name TEXT NOT NULL, base_currency TEXT NOT NULL, language TEXT NOT NULL,
  is_active BOOLEAN NOT NULL, is_admin BOOLEAN NOT NULL, ${stamps}`,
     ledgers: `id ${pk}, name TEXT NOT NULL, type TEXT NOT NULL, description TEXT NOT NULL,
  base_currency TEXT NOT NULL, icon TEXT NOT NULL, color TEXT NOT NULL, ${archived}, ${stamps}`,
@@ -88,7 +88,9 @@ async function upgrade(db) {
     )
   const currency = `COALESCE((SELECT currency FROM account_snapshots WHERE account_id=accounts.id ORDER BY snapshot_date DESC LIMIT 1),
  (SELECT base_currency FROM ledgers WHERE id=accounts.ledger_id))`
-  if (sqlite(db)) {
+  if (!(await db.schema.hasColumn("users", "analysis_json")))
+    await db.raw("ALTER TABLE users ADD COLUMN analysis_json " + (mysql ? "LONGTEXT" : "TEXT"))
+  if (sqlite(db) && old < "0007") {
     // Rebuild only legacy tables that need new CHECKs, columns or AUTOINCREMENT.
     async function rebuild(name, replacements = {}) {
       const dest = 'wallet_new_' + name

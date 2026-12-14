@@ -1,9 +1,14 @@
 import { normalizeChartWorkspace, type ChartWorkspace } from './analytics-charts'
-import { analyticsPeriods, dateRangeError, historyGranularities, isCalendarDate, isRecentRange, recentDates, type AnalyticsQuery } from './analytics-query'
+import { resolveTimeRange, analyticsPeriods, dateRangeError, historyGranularities, isCalendarDate, isRecentRange, recentDates, type AnalyticsQuery } from './analytics-query'
 
 export const templateNameLimit = 80
 
 export interface AnalyticsTemplate {
+  id?: string
+  description?: string
+  schema_version?: number
+  created_at?: string
+  updated_at?: string
   name: string
   query: AnalyticsQuery
   workspace: ChartWorkspace
@@ -48,9 +53,10 @@ export function readAnalyticsTemplates(raw: string | null): AnalyticsTemplate[] 
     for (const entry of entries) {
       if (typeof entry?.name !== 'string' || !Array.isArray(entry.workspace?.charts)) continue
       const name: string = entry.name.trim()
-      const query = readQuery(entry.query)
+      const q = entry.query
+      const query = readQuery(q && !q.day && q.period !== 'custom' ? {...q,...resolveTimeRange(q)} : q)
       if (!name || name.length > templateNameLimit || !query || hasTemplateName(templates, name)) continue
-      templates.push({ name, query, workspace: normalizeChartWorkspace(entry.workspace) })
+      templates.push({ ...entry, name, query, workspace: normalizeChartWorkspace(entry.workspace) })
     }
     return templates
   } catch { return [] }

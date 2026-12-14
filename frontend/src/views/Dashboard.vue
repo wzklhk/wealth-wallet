@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, CircleAlert, EyeOff, Landmark, Layers3, LineChart, Plus, Wallet } from 'lucide-vue-next'
 import { allocationDimensions } from '../analytics-charts'
-import { analyticsQueryFromRoute, analyticsQueryParams, snapshotAnalyticsQuery } from '../analytics-query'
+import { resolveTimeRange, analyticsQueryFromRoute, analyticsQueryParams, snapshotAnalyticsQuery } from '../analytics-query'
 import { errorMessage } from '../api'
 import { walletService as service } from '../services/wallet'
 import { balanceTrendAmount, trendPointStyle, type BalanceKey } from '../balance-trend'
@@ -42,7 +42,7 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    const data = await service.dashboard<Report>({ params: analyticsQueryParams(applied.value) })
+    const data = await service.dashboard<Report>({ params: analyticsQueryParams({...applied.value,...resolveTimeRange(applied.value)}) })
     if (id === request) report.value = data.data
   } catch (err) {
     if (id === request) { error.value = errorMessage(err); report.value = undefined }

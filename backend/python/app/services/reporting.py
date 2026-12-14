@@ -15,7 +15,7 @@ from .entries import current_rates
 from .money import as_major, decimal_text, quantize
 
 
-HistoryGranularity = Literal["day", "week", "month", "year"]
+HistoryGranularity = Literal["day", "week", "month", "quarter", "year"]
 
 
 class Rates:
@@ -310,6 +310,9 @@ def report_periods(start: date, end: date, granularity: HistoryGranularity):
     while start <= end:
         if granularity == "year":
             last = min(start.replace(month=12, day=31), end)
+        elif granularity == "quarter":
+            month = ((start.month - 1) // 3 + 1) * 3
+            last = min(start.replace(month=month, day=monthrange(start.year, month)[1]), end)
         elif granularity == "week":
             last = start + timedelta(days=min(6 - start.weekday(), (end - start).days))
         else:

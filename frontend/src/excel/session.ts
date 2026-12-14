@@ -16,6 +16,15 @@ export function createSession() {
     saved.value = isNew ? undefined : data
   }
 
+  async function replace(data:WalletData, expected:WalletData) {
+    if (writing.value || current.value !== expected) throw Error('Wallet changed. Preview again.')
+    writing.value = true
+    try {
+      if (persist) { await persist(data); saved.value = data }
+      current.value = data
+    } finally { writing.value = false }
+  }
+
   async function execute<T>(action:Action, path:string, input?:unknown, options?:QueryOptions) {
     if (!current.value) throw Error('No workbook open')
     options?.signal?.throwIfAborted()
@@ -35,5 +44,5 @@ export function createSession() {
     } catch (error) { throw Error(message(error)) }
   }
 
-  return { execute, reset, current, dirty, writing, markSaved: (snapshot: WalletData) => { saved.value = snapshot } }
+  return { execute, replace, reset, current, dirty, writing, markSaved: (snapshot: WalletData) => { saved.value = snapshot } }
 }

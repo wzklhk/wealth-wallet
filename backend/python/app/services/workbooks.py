@@ -1,3 +1,5 @@
+import json
+from . import templates
 import csv
 import io
 from collections import Counter, defaultdict
@@ -49,7 +51,7 @@ REPORTS = {
 
 def xlsx_bytes(data: dict, *, include_reports=False, language: str = DEFAULT_LANGUAGE) -> bytes:
     book = Workbook()
-    book.properties.subject = "Wealth Wallet v1"
+    book.properties.subject = "Wealth Wallet v2"
     book.remove(book.active)
     headers = {**SHEETS, **REPORTS} if include_reports else SHEETS
     language_index = 1 if language == "en" else 0
@@ -72,6 +74,17 @@ def xlsx_bytes(data: dict, *, include_reports=False, language: str = DEFAULT_LAN
             width = sum(2 if east_asian_width(char) in ("W", "F") else 1 for char in cell.value)
             sheet.column_dimensions[cell.column_letter].width = min(255, max(16, width + 3))
         sheet.auto_filter.ref = sheet.dimensions
+    meta = book.create_sheet("Metadata")
+    meta.append(["version", "exported_at", "scope"])
+    meta.append([2, datetime.now().isoformat(), data.get("scope", "all")])
+    configs = book.create_sheet(templates.SHEET)
+    configs.append(["id", "part", "parts", "config_json"])
+    for item in data.get(templates.SHEET, []):
+        raw = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        parts = [raw[i:i+15000] for i in range(0, len(raw), 15000)]
+        for i, chunk in enumerate(parts, 1):
+            configs.append([item["id"], i, len(parts), chunk])
+            configs.cell(configs.max_row, 4).data_type = "s"
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()
@@ -151,12 +164,14 @@ def uploaded_rows(content: bytes, filename: str, mapping: dict) -> list:
         book = load_workbook(io.BytesIO(content), read_only=True, data_only=False, keep_links=False)
         try:
             subject = book.properties.subject or ""
-            if subject.startswith("Wealth Wallet v") and subject != "Wealth Wallet v1":
+            if subject.startswith("Wealth Wallet v") and subject not in ("Wealth Wallet v1", "Wealth Wallet v2"):
                 raise HTTPException(422, "Unsupported wallet version")
             if not set(SHEETS).intersection(book.sheetnames):
                 raise HTTPException(422, "Workbook has no recognized import sheets")
             result = []
-            for name in SHEETS:
+            if "Metadata" in book and book["Metadata"]["A2"].value != 2:
+                raise HTTPException(422, "Unsupported wallet version")
+            for name in (*SHEETS, templates.SHEET):
                 if name in book.sheetnames:
                     sheet = book[name]
                     sheet.reset_dimensions()
@@ -169,6 +184,27 @@ def uploaded_rows(content: bytes, filename: str, mapping: dict) -> list:
 
                     rows = clean_rows()
                     header = next(rows, [])
+                    if name == templates.SHEET:
+                        if header[:4] != ["id", "part", "parts", "config_json"]:
+                            raise HTTPException(422, "Invalid template header")
+                        chunks = []
+                        for number, row in enumerate(rows, 2):
+                            key, part, total, chunk = row[:4]
+                            if not chunks:
+                                first, size = key, total
+                            if (key != first or total != size or part != len(chunks)+1
+                                    or not isinstance(chunk, str) or number > 5001):
+                                raise HTTPException(422, f"{name} row {number}: invalid config_json")
+                            chunks.append(chunk)
+                            if part == total:
+                                item = json.loads("".join(chunks))
+                                if item["id"] != first:
+                                    raise HTTPException(422, f"{name} row {number}: invalid id")
+                                result.append((name, number, item))
+                                chunks = []
+                        if chunks:
+                            raise HTTPException(422, "Incomplete template config_json")
+                        continue
                     legacy_mapping = mapping.get(SNAPSHOTS) and matches_required_columns(SNAPSHOTS, header, mapping)
                     if name == SNAPSHOTS and header and table_value(header[0]).lower() in DATE_HEADERS and not legacy_mapping:
                         definitions = [row for sheet_name, _, row in result if sheet_name == "Accounts"]
@@ -224,6 +260,7 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
             raise HTTPException(422, f"Provide the referenced {key} in its definition sheet")
         return mapping[str(value)]
 
+    stored = templates.load(db, user)
     for sheet, number, raw in rows:
         data = dict(raw)
         key = None
@@ -233,7 +270,21 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
         new_account = None
         try:
             with db.begin_nested():
-                if sheet == "Ledgers":
+                if sheet == templates.SHEET:
+                    counts.setdefault(sheet, {"created": 0, "existing": 0})
+                    query = data.get("query")
+                    if not isinstance(query, dict) or not isinstance(query.get("ledgerIds"), list):
+                        raise HTTPException(422, "Invalid template query")
+                    query = dict(query)
+                    query["ledgerIds"] = [lookup(ledgers, {"ledger_key": k}, "ledger_key") for k in query["ledgerIds"]]
+                    if "accountId" in query:
+                        query["accountId"] = lookup(accounts, {"account_key": query["accountId"]}, "account_key")
+                    data["query"] = query
+                    existing = data in stored["items"]
+                    if not existing:
+                        body = templates.Collection(revision=stored["revision"], items=[*stored["items"], data])
+                        stored = templates.save(db, user, body)
+                elif sheet == "Ledgers":
                     key, mapping = str(data.pop("ledger_key", "")).strip(), ledgers
                     item = LedgerData(**data)
                     candidates = list(db.scalars(select(Ledger).join(Membership).where(

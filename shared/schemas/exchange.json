@@ -1,7 +1,9 @@
 {
   "format": "Wealth Wallet XLSX",
-  "subject": "Wealth Wallet v1",
-  "version": 1,
+  "subject": "Wealth Wallet v2",
+  "version": 2,
+  "legacyVersions": [1],
+  "FinancialAnalysisTemplates": ["id", "part", "parts", "config_json"],
   "legacyUntagged": true,
   "requiredKeys": {
     "Ledgers": [

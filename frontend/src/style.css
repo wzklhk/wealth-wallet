@@ -368,3 +368,16 @@ td > input { width: 100%; min-width: 108px; }
 }
 @media (max-width: 360px) { .filter-bar .filter-control { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+@media (max-width: 760px) {
+  .layout-grid[data-columns] { grid-template-columns: minmax(0, 1fr); }
+  .page-content, .panel, .workspace, .template-actions { min-width: 0; }
+  .table-wrap, .tabs { overflow-x: auto; overscroll-behavior-x: contain; }
+  .topbar, .inline-actions { flex-wrap: wrap; }
+  .el-dialog { max-width: 94vw; max-height: 88dvh; overflow-y: auto; margin-top: 5dvh; }
+  .icon-button, .button, .nav-item, select, input, summary { min-height: 42px; touch-action: manipulation; }
+  .icon-button { min-width: 40px; }
+  .data-form input, .data-form select, textarea { max-width: 100%; font-size:16px; }
+  .sidebar { max-height: 100dvh; overflow-y:auto; }
+  .page-content { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+}

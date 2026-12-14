@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Wealth Wallet</string>
+    <string name="title_activity_main">Wealth Wallet</string>
+    <string name="package_name">dev.wealthwallet.app</string>
+    <string name="custom_url_scheme">dev.wealthwallet.app</string>
+</resources>

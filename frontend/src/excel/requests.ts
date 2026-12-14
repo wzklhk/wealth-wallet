@@ -1,3 +1,4 @@
+import { collection } from '../../../shared/domain/templates.js'
 import Decimal from 'decimal.js'
 import { check, currencies, groupBy, money, show } from '../../../shared/domain/common.js'
 import { batch } from '../../../shared/domain/schemas.js'
@@ -151,9 +152,21 @@ function edit(data: WalletData, method: string, path: string, body: Record<strin
 
 // Every write, including an entire batch, is staged before the session can publish it.
 export function request(data: WalletData, method: string, path: string, query: Query = {}, body = {}) {
+  if (path === '/analysis-templates') {
+    const revision = data.templateRevision ?? 0
+    if (method === 'get') return {data,result:{revision,items:data.templates ?? []}}
+    const input = body as {revision:number;items:unknown[]}
+    check(method === 'put' && input.revision === revision,409,'Templates changed. Reload before saving.')
+    const items = collection.parse(input.items)
+    for (const {query:q} of items) {
+      for (const id of q.ledgerIds) find(data.ledgers,id)
+      if (q.accountId) find(data.accounts,q.accountId)
+    }
+    return {data:{...data,templates:items,templateRevision:revision+1},result:{revision:revision+1,items}}
+  }
   if (method === 'get') return { data, result: list(data, path, query) }
   const next = structuredClone(data)
   const result = edit(next, method, path, body)
-  for (const rows of Object.values(next)) check(rows.length <= 5000, 422, 'Maximum 5000 rows per sheet')
+  for (const rows of Object.values(next)) check(!Array.isArray(rows) || rows.length <= 5000, 422, 'Maximum 5000 rows per sheet')
   return { data: path === '/snapshots/preview' ? data : next, result }
 }

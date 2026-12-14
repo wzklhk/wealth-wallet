@@ -28,3 +28,13 @@ test('fail closed on invalid settings',()=>{
   assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_STORAGE:'localstorage'}))
   assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_OUTPUT_DIR:'frontend'}))
 })
+
+test('android uses explicit combinations and HTTPS origins only',async()=>{
+  const {tasks}=await import('./android.mjs')
+  const cfg={APP_MODE:'android',ANDROID_BUILD_TYPE:'debug',ANDROID_OUTPUT:'apk'}
+  assert.equal(tasks(runtime(cfg))[0].task,'assembleDebug')
+  assert.throws(()=>runtime({...cfg,ANDROID_OUTPUT:'both'}))
+  assert.throws(()=>runtime({...cfg,ANDROID_DEFAULT_SERVER_URL:'https://user:pw@example.org'}))
+  assert.deepEqual(tasks(runtime({...cfg,ANDROID_BUILD_TYPE:'release',ANDROID_OUTPUT:'both'})).map(x=>x.task),
+    ['assembleRelease','bundleRelease'])
+})

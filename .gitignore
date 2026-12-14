@@ -6,6 +6,15 @@
 *.pem
 *.p12
 *.pfx
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*.apk
+*.aab
+local.properties
+.gradle/
+frontend/dist-android/
 
 # 运行数据、备份与日志
 data/
@@ -50,3 +59,4 @@ htmlcov/
 Desktop.ini
 *.swp
 *.swo
+.idea/

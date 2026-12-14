@@ -2,7 +2,7 @@
 
 [基线盘点和实施顺序](REFACTOR.md)记录了原分支现状。根 run 脚本调用 scripts/run.mjs，配置解析位于 frontend/mode.mjs。启动器为每个运行模式选择依赖，不向前端传递服务器环境变量。构建配置以白名单定义 WALLET_LOCAL 和 WALLET_STORAGE，禁用 Vite 默认环境前缀注入。
 
-前端使用 Vue 3、Pinia、Vue Router、Vue I18n、Element Plus 和 ECharts。页面通过 services/wallet.ts 和 store.ts 访问 repositories/factory.ts。构建时 #wallet-adapter 只解析到 api.ts 或 local.ts，统一异步接口位于 repositories/interfaces.ts。服务实现以 Axios 处理会话和下载，独立前端服务在 frontend/run.mjs 中转发同源 /api。离线实现由 excel/session.ts 和 requests.ts 调用内存模型，批量操作先在副本校验。IndexedDB 提交失败不会发布变更。config/capabilities.ts 集中声明功能差异。
+前端使用 Vue 3、Pinia、Vue Router、Vue I18n、Element Plus 和 ECharts。页面通过 services/wallet.ts 和 store.ts 访问 repositories/factory.ts。构建时 #wallet-adapter 解析到 api.ts、local.ts 或 android.ts，统一异步接口位于 repositories/interfaces.ts。服务实现以 Axios 处理会话和下载，独立前端服务在 frontend/run.mjs 中转发同源 /api。离线实现由 excel/session.ts 和 requests.ts 调用内存模型，批量操作先在副本校验。IndexedDB 提交失败不会发布变更。config/capabilities.ts 集中声明功能差异。
 
 Python 端使用 FastAPI、SQLAlchemy、Pydantic、Alembic 和 openpyxl。Node 端使用 Fastify、Knex、Zod、ExcelJS 和 csv-parse，保留原 JavaScript 业务模块，入口、授权和返回时间规范化使用 TypeScript。两端互不导入、互不调用，分别通过 sqlcipher3 和 better-sqlite3-multiple-ciphers 访问加密库。共享数据库版本表及精度表。Node 通过 file: 依赖使用 shared/domain，前端通过 Vite 直接引用该目录。前端构建不安装后端依赖。
 
@@ -13,10 +13,14 @@ Python 端使用 FastAPI、SQLAlchemy、Pydantic、Alembic 和 openpyxl。Node �
 | 身份、共享、成员偏好、归档、审计 | 支持 | 隐藏 |
 | 汇率 | 手动、联网、保留修订 | 手动，修正覆盖旧值 |
 | 语言、主题、金额隐藏 | 支持 | 支持，浏览器可能限制持久化 |
-| 分析模板 | 按用户保存在浏览器 | 当前会话 |
+| 分析模板 | 用户表 analysis_json | 工作簿或 IndexedDB |
 | 交换和备份 | XLSX、CSV 导入、JSON 导出、数据库备份 | 明文或 Excel 密码加密的 XLSX、旧 WWX 只读导入、浏览器事务存储 |
 | 月度汇总生效 | 保留实际创建时间 | 从月初起生效 |
 | 终端 | 持续运行 | 构建后退出 |
+
+## Android
+
+[原生工程](ANDROID.md)放在 frontend 下复用 npm 锁。Vue 的平台判断和 CSS 断点独立。Local 使用 local.ts、同一校验与 Decimal 报表引擎，写入经 WalletPlugin 到 SQLite。Remote 复用 REST 语义，原生 HTTPS 负责会话和传输。切换后重新引导应用，旧文档的请求无法修改新页面的 Store。服务器使用原有两个独立进程入口，App 内无服务进程。跨库迁移只通过用户主动操作的 [Excel](EXCEL_SCHEMA.md)。
 
 ## 文件模式
 
@@ -24,7 +28,7 @@ single-file.ts 将动态导入并入单个 IIFE，内联 CSS 和脚本，阻止�
 
 - 支持中英文表头及标准字段名。按 `ledger_key` 和 `account_key` 关联数据。快照支持明细行和日期矩阵，空单元格跳过，零余额为实录，负数表示负债。单独的 `Account Snapshots` 矩阵没有账户定义时，按列名创建账户，使用唯一账本或按文件名新建人民币账本。多个账本时必须提供账户定义。
 - 文件限 5 MB，检查 ZIP 目录声明的未压缩总大小不超过 25 MB，每张业务表最多 5000 条，快照按余额条数计。业务表不接受公式和错误单元格。先完整解析校验，再启用工作簿；批量修改只在全部校验通过后替换当前内存数据，预览不替换。
-- Excel 没有归档、授权、汇率修订历史或创建时间等审计信息。按当前五张表的数据重新估值，月度汇总自该月月初起可用于统计。生成文件时保留业务键，将整数金额还原为十进制文本。工作簿及分析模板仅驻留在内存，主题、语言及金额隐藏偏好沿用浏览器本地设置。
+- Excel 没有归档、授权、汇率修订历史或创建时间等审计信息。按当前五张表的数据重新估值，月度汇总自该月月初起可用于统计。生成文件时保留业务键，将整数金额还原为十进制文本。文件模式将模板随工作簿一起保存，主题、语言及金额隐藏偏好沿用浏览器本地设置。
 
 ### 数据库模式
 
@@ -50,7 +54,7 @@ single-file.ts 将动态导入并入单个 IIFE，内联 CSS 和脚本，阻止�
 
 历史估值采用统计日及以前最近一笔快照的余额和币种，归档日期保留历史范围。总览及财务分析中的余额估值优先使用各估值日当天或更早的最近有效报价。独立资产负债表、快照预览、导出和财务流水折算使用历史估值日当天的汇率，估值日为今天时使用截至当天的最近有效报价。账户估值返回汇率来源与日期。无法折算的账户保留明细并标记汇总不完整。金额 API 使用主货币单位的十进制字符串。
 
-财富总览和财务分析以 `start` 和 `day` 传递已应用的起止日期，以 `granularity` 选择日、周、月或年粒度。周按周一至周日分段，年按自然年分段，各粒度的首末分段按所选日期截断。余额和资产构成按各分段的终止日期估值。月度收支汇总计入月末所在的分段，开放月份的已录入汇总计入查询终止日期所在的分段。对应账本、月份、类别、币种和记录类型的流水按原有优先规则去重。模板保存表单中填写的具体日期和粒度。快捷天数范围包含当天，快捷月数范围从第一个纳入统计的月份首日开始。
+财富总览和财务分析以 `start` 和 `day` 传递已应用的起止日期，以 `granularity` 选择日、周、月、季度或年粒度。周按周一至周日分段，年按自然年分段，各粒度的首末分段按所选日期截断。余额和资产构成按各分段的终止日期估值。月度收支汇总计入月末所在的分段，开放月份的已录入汇总计入查询终止日期所在的分段。对应账本、月份、类别、币种和记录类型的流水按原有优先规则去重。模板保存固定日期或相对规则，详见[分析时间模型](FINANCIAL_ANALYSIS.md)。
 
 财务分析工作台的图表共用已应用的查询条件。添加首张图表后读取 `GET /api/analytics`，存在历史资产构成图时附带 `include_allocation_history=true`，从同一次查询取得各期估值点的资产分组金额和占比，并沿用账本权限、账户筛选与折算币种。占比以当期全部正资产的已折算金额为分母。如果分母为零，或当期有正资产缺少汇率，该期占比为空。历史金额图仍可显示当期已完成估值的分组。
 

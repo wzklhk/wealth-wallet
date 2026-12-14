@@ -1,9 +1,9 @@
 import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
-import { files } from './config/capabilities'
+import { android, files } from './config/capabilities'
 const Dashboard = () => import('./views/Dashboard.vue')
 
 export const router = createRouter({
-  history: files ? createWebHashHistory() : createWebHistory(),
+  history: files || android ? createWebHashHistory() : createWebHistory(),
   routes: [
     { path: '/', component: Dashboard },
     { path: '/ledgers', component: () => import('./views/Ledgers.vue') },

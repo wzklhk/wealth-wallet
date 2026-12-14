@@ -1,8 +1,9 @@
+import { appendTemplate, mapTemplate, templateSheet } from '../../../shared/domain/templates.js'
 import Decimal from 'decimal.js'
 import { unzipSync } from 'fflate'
 import { ApiError, check, money } from '../../../shared/domain/common.js'
 import { flag, snapshot as snapshotSchema } from '../../../shared/domain/schemas.js'
-import { readWorkbook, workbook, snapshots, rates, records } from '../../../shared/domain/workbook-format.js'
+import { moduleRows, selectModule, readWorkbook, workbook, snapshots, rates, records } from '../../../shared/domain/workbook-format.js'
 import { i18n, importSheetLabel } from '../i18n'
 import type { Language } from '../types'
 import { account, emptyWallet, ledger, message, rate, record, snapshot, type WalletData } from './model'
@@ -21,25 +22,33 @@ function lookup<T>(map: Map<string, T>, value: unknown, field: string) {
   return found
 }
 
-function parseRows(rows: Entry[], title: string) {
-  const data = emptyWallet()
+function parseRows(rows: Entry[], title: string, prior?:WalletData) {
+  const data = prior ? structuredClone(prior) : emptyWallet()
   const ledgers = new Map<string, number>()
   const accounts = new Map<string, { id: number; currency: string; liability: boolean }>()
   const columns = new Map<string, number>()
   for (const { sheet, number, column, data: row } of rows) {
     try {
       const { ledger_key, account_key, balance_type, ...fields } = row
-      if (sheet === 'Ledgers') {
-        const item = ledger(data, fields, undefined, key(ledger_key))
-        ledgers.set(item.ledger_key, item.id)
+      if (sheet === templateSheet) {
+        appendTemplate(data.templates ??= [], mapTemplate(row, (k:string)=>ledgers.get(k), (k:string)=>accounts.get(k)?.id))
+      } else if (sheet === 'Ledgers') {
+        const matches = prior?.ledgers.filter(l=>l.name===fields.name && l.type===(fields.type ?? '')) ?? []
+        check(matches.length < 2 && !ledgers.has(key(ledger_key)),422,'Ambiguous ledger_key')
+        check(!matches.length || !Array.from(ledgers.values()).includes(matches[0].id),422,'Ambiguous ledger_key')
+        const item = matches[0] ?? ledger(data, fields, undefined, prior ? undefined : key(ledger_key))
+        ledgers.set(key(ledger_key), item.id)
       } else if (sheet === 'Accounts') {
         const parent = lookup(ledgers, ledger_key, 'ledger_key')
         check(balance_type === undefined || balance_type === 'ASSET' || balance_type === 'LIABILITY',
           422, 'Invalid legacy balance type')
         if (typeof fields.is_investable === 'string') fields.is_investable = flag.parse(fields.is_investable)
         if (fields.sort_order != null) fields.sort_order = Number(fields.sort_order)
-        const item = account(data, fields, parent, undefined, key(account_key))
-        accounts.set(item.account_key, { id: item.id, currency: item.currency, liability: balance_type === 'LIABILITY' })
+        const matches = prior?.accounts.filter(a=>a.ledger_id===parent && a.name===fields.name) ?? []
+        check(matches.length < 2 && !accounts.has(key(account_key)),422,'Ambiguous account_key')
+        check(!matches.length || !Array.from(accounts.values()).some(a=>a.id===matches[0].id),422,'Ambiguous account_key')
+        const item = matches[0] ?? account(data, fields, parent, undefined, prior ? undefined : key(account_key))
+        accounts.set(key(account_key), { id: item.id, currency: item.currency, liability: balance_type === 'LIABILITY' })
       } else if (sheet === snapshots) {
         if (column && account_key === undefined) {
           // A standalone date-by-account table has no foreign keys. Never guess between ledgers.
@@ -75,7 +84,7 @@ function validateSize(bytes: Uint8Array) {
   } })
 }
 
-export async function openWorkbook(file: File) {
+export async function openWorkbook(file: File, prior?:WalletData, scope='all') {
   if (!/\.xlsx$/i.test(file.name)) throw Error(i18n.global.t('excel.invalid'))
   if (!file.size) throw Error(i18n.global.t('excel.emptyFile'))
   let rows: Entry[]
@@ -83,17 +92,18 @@ export async function openWorkbook(file: File) {
     check(file.size <= 5_000_000, 413, 'Upload exceeds 5 MB')
     const bytes = new Uint8Array(await file.arrayBuffer())
     validateSize(bytes)
-    rows = await readWorkbook(bytes)
+    rows = moduleRows(await readWorkbook(bytes),scope)
   } catch (error) {
     throw Error(error instanceof ApiError ? message(error) : i18n.global.t('excel.invalid'))
   }
-  return parseRows(rows, file.name.slice(0, -5) || 'Wallet')
+  return parseRows(rows, file.name.slice(0, -5) || 'Wallet',prior)
 }
 
-export async function saveWorkbook(data: WalletData, language: Language) {
+export async function saveWorkbook(data: WalletData, language: Language, scope='all') {
   const ledgers = new Map(data.ledgers.map(l => [l.id, l.ledger_key]))
   const accounts = new Map(data.accounts.map(a => [a.id, a.account_key]))
-  const buffer = await workbook({
+  const buffer = await workbook(selectModule({
+    [templateSheet]: (['templates','all'].includes(scope) ? data.templates ?? [] : []).map(t=>mapTemplate(t,(id:number)=>ledgers.get(id),(id:number)=>accounts.get(id))),
     Ledgers: data.ledgers,
     Accounts: data.accounts.map(a => ({ ...a, ledger_key: ledgers.get(a.ledger_id) })),
     [snapshots]: data.snapshots.map(r => ({ ...money(r), account_key: accounts.get(r.account_id) }))
@@ -101,7 +111,7 @@ export async function saveWorkbook(data: WalletData, language: Language) {
     [rates]: data.rates,
     [records]: data.records.map(r => ({ ...money(r), ledger_key: ledgers.get(r.ledger_id),
       account_key: r.account_id ? accounts.get(r.account_id) : null })),
-  }, language)
+  },scope), language)
   const bytes = new Uint8Array(buffer)
   validateSize(bytes)
   return bytes

@@ -110,6 +110,12 @@ async function main() {
   const [major,minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
   const cfg = runtime(process.env, { dev: command === 'dev' })
+  if (cfg.android) {
+    if (!['default','build','test'].includes(command)) throw Error('Use build or test in Android mode')
+    if (command==='test') { dependencies('frontend'); return npm('frontend','test') }
+    const { buildAndroid } = await import('./android.mjs')
+    return buildAndroid(cfg,()=>{ dependencies('frontend'); npm('frontend','run','build') })
+  }
   const page = resolve(cfg.outDir,'index.html')
   if (cfg.local) {
     if (['migrate','demo'].includes(command)) throw Error('Database commands require APP_MODE=server')

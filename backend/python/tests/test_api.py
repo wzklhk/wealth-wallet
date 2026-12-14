@@ -1053,7 +1053,7 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     literal = workbook["Ledgers"]["B2"]
     assert literal.value == "=Literal Ledger" and literal.data_type == "s"
     assert dict(zip(*workbook["Ledgers"].values))["图标"] == "🏦"
-    assert len(workbook.sheetnames) == 8
+    assert len(workbook.sheetnames) == 10
     assert dict(zip(*workbook["Accounts"].values))["币种"] == "USD"
     snapshot_rows = list(workbook["Account Snapshots"].values)
     assert snapshot_rows == [
@@ -1063,7 +1063,7 @@ def test_xlsx_import_preview_error_rollback_idempotence_and_export(admin):
     ]
     template_bytes = call(admin, "GET", "/imports/template").content
     template = load_workbook(BytesIO(template_bytes))
-    assert template.sheetnames == workbook.sheetnames[:5]
+    assert template.sheetnames == workbook.sheetnames[:5] + ["Metadata", "FinancialAnalysisTemplates"]
     assert list(template["Account Snapshots"].values) == [("时间",)]
     reimport = call(admin, "POST", "/imports", files={"file": ("export.xlsx", result.content)}).json()
     assert not reimport["errors"] and reimport["counts"]["Account Snapshots"]["existing"] == 2
@@ -1207,7 +1207,7 @@ def test_workbook_headers_follow_language_and_import_in_either_locale(admin):
         result = call(admin, "GET", endpoint, params={"ledger_id": target})
         book = load_workbook(BytesIO(result.content))
         sheet_names = list(expected) if endpoint == "/exports/xlsx" else list(expected)[:5]
-        assert book.sheetnames == sheet_names
+        assert book.sheetnames == sheet_names + ["Metadata", "FinancialAnalysisTemplates"]
         assert [book[sheet]["A1"].value for sheet in sheet_names] == [expected[sheet][language_index] for sheet in sheet_names]
         assert book["Account Snapshots"]["B1"].value == "现金"
         return result.content
@@ -1273,3 +1273,32 @@ def test_server_databases_use_native_backup_tools(app, admin):
         pytest.skip("Requires a database server")
     assert not call(admin, "GET", "/auth/status").json()["sqlite_backups_available"]
     assert call(admin, "POST", "/backups", status=409).json()["detail"] == "Use the database server's backup tools"
+
+
+def test_private_workspaces_and_restore(admin):
+    owner = ledger(admin)
+    key = account(admin, owner)
+    path = "/analysis-templates"
+    stamp = "2026-01-01T00:00:00.000Z"
+    item = {
+        "name": "滚动", "id": "0001", "description": "月度" * 18000, "schema_version": 1,
+        "created_at": stamp, "updated_at": stamp,
+        "query": {"period": "recent", "recent": {"count": 12, "unit": "months"}, "granularity": "week",
+                  "ledgerIds": [owner], "accountId": key, "ledgerType": "", "accountType": "", "currency": "CNY"},
+        "workspace": {"layout": 2, "charts": []},
+    }
+    payload = {"revision": 0, "items": [item]}
+    call(admin, "PUT", path, json=payload)
+    call(admin, "PUT", path, json=payload, status=409)
+    backup = call(admin, "GET", "/exports/xlsx?scope=templates").content
+    call(admin, "PUT", path, json={"revision": 1, "items": []})
+    files = {"file": ("backup.xlsx", backup)}
+    assert not call(admin, "POST", "/imports", files=files).json()["saved"]
+    assert call(admin, "GET", path).json()["items"] == []
+    assert call(admin, "POST", "/imports", files=files, data={"preview": "false"}).json()["saved"]
+    assert call(admin, "GET", path).json()["items"] == [item]
+    user(admin)
+    call(admin, "POST", "/auth/logout", status=204)
+    call(admin, "POST", "/auth/login", json={"username": "member", "password": PASSWORD})
+    assert call(admin, "GET", path).json()["items"] == []
+    call(admin, "PUT", path, json=payload, status=404)

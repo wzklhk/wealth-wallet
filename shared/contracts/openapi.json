@@ -2626,6 +2626,7 @@
                 "day",
                 "week",
                 "month",
+                "quarter",
                 "year"
               ],
               "type": "string",
@@ -2814,6 +2815,7 @@
                 "day",
                 "week",
                 "month",
+                "quarter",
                 "year"
               ],
               "type": "string",
@@ -3608,6 +3610,21 @@
               ],
               "title": "Ledger Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "catalog",
+                "rates",
+                "snapshots",
+                "records",
+                "templates"
+              ]
+            }
           }
         ],
         "responses": {
@@ -3742,6 +3759,126 @@
         },
         "security": [],
         "parameters": []
+      }
+    },
+    "/api/analysis-templates": {
+      "get": {
+        "summary": "Get current user workspaces",
+        "responses": {
+          "200": {
+            "description": "Versioned template collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "revision",
+                    "items"
+                  ],
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "description",
+                          "query",
+                          "workspace",
+                          "created_at",
+                          "updated_at",
+                          "schema_version"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put current user workspaces",
+        "responses": {
+          "200": {
+            "description": "Versioned template collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "revision",
+                    "items"
+                  ],
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "description",
+                          "query",
+                          "workspace",
+                          "created_at",
+                          "updated_at",
+                          "schema_version"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "items"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "name",
+                        "description",
+                        "query",
+                        "workspace",
+                        "created_at",
+                        "updated_at",
+                        "schema_version"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   },

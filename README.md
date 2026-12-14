@@ -1,6 +1,6 @@
 # 财富钱包（Wealth Wallet）
 
-同一套 Vue 页面可连接 FastAPI 或 Fastify，也可直接在浏览器中离线使用。账本以余额快照为核心，支持多币种、资产负债、历史净值与收支分析。
+同一套 Vue 页面支持 FastAPI、Fastify、浏览器离线 HTML 和 Android 13+。账本以余额快照为核心，支持多币种、资产负债、历史净值与收支分析。
 
 [在线打开文件版](https://wzklhk.github.io/wealth-wallet/) · [下载离线版](https://github.com/wzklhk/wealth-wallet/releases/latest/download/wealth-wallet.html)
 
@@ -15,6 +15,9 @@
 | [Python](docs/examples/python.env) | server | python | 浏览器访问 http://127.0.0.1:8888 |
 | [Node.js](docs/examples/node.env) | server | node | 使用同一前端地址 |
 | [离线](docs/examples/standalone.env) | standalone | 忽略 | 双击 dist/standalone/index.html |
+| [Android](docs/ANDROID.md) | android | 忽略 | 默认构建 Debug APK，安装后默认使用私有 SQLite |
+
+[Android 构建和连接](docs/ANDROID.md) · [Excel v2 迁移](docs/EXCEL_SCHEMA.md) · [分析模板和日期](docs/FINANCIAL_ANALYSIS.md)
 
 从源码构建使用 Node.js 22.13+ 和 npm，建议 Node 24。只有 Python 服务需要 Python 3.11+ 和 venv。首次准备依赖需要网络。默认服务后端为 Python，API 地址为 http://127.0.0.1:8000/api，接口文档位于后端 /docs。前端独立监听，代理 /api。运行期间保持终端开启，按 Ctrl+C 停止。
 
@@ -27,13 +30,14 @@
 ## 目录与命令
 
 ```text
+frontend/android/       Capacitor、原生桥和 Gradle Wrapper
 frontend/src/           views、components、store、services、repositories、config、excel
 backend/python/         app、migrations、tests、pyproject.toml
 backend/node/           src、tests、package.json、tsconfig.json
 shared/                 contracts、schemas、domain
 scripts/                run.mjs、契约和浏览器测试
 docs/                   部署、迁移、接口、架构和回归说明
-dist/                   server 和 standalone（自动生成）
+dist/                   server、standalone 和 android（自动生成）
 data/、backups/         默认数据库和备份（按需生成）
 .env、run.ps1、run.sh   统一配置与启动入口
 ```
@@ -64,13 +68,13 @@ data/、backups/         默认数据库和备份（按需生成）
 
 估值使用统计日当天或更早的最近一笔快照。统计日及以前没有快照时，账户余额按 0 计入，账户明细保留「无快照」状态。
 
-「财富总览」和「财务分析」共用「查询条件」面板。展开后可设置查询时间、账本、账本类型、账户类型、账户和折算币种。可手动填写起始日期和终止日期，也可选择快捷范围或输入最近的天数、月数来自动填写两端日期。趋势图可按日、按周、按月或按年显示，默认按月。「重置条件」恢复表单默认值，点击「应用条件」后更新统计并折叠面板。
+「财富总览」和「财务分析」共用「查询条件」面板。展开后可设置查询时间、账本、账本类型、账户类型、账户和折算币种。可手动填写起始日期和终止日期，也可选择快捷范围或输入最近的天、周、月、季度或年数来自动填写两端日期。趋势图可按日、按周、按月、按季度或按年显示，默认按月。「重置条件」恢复表单默认值，点击「应用条件」后更新统计并折叠面板。
 
 「财务分析」首次打开是空白工作台。通过「新建图表」可配置名称、图表类型、指标与图例。柱状图、折线图和面积图可显示各期的资产负债、各账本净资产、收支或资产构成。饼图和矩形树图显示所选终止日期的资产构成，百分比堆积面积图显示各期的资产占比。图表可编辑、移除或调整顺序。图表配置和单列、两列、三列布局按登录用户保存在当前浏览器。
 
 点击「保存到指定模板」，输入新名称，即可将表单中的查询条件、图表配置、排序和布局保存为新模板。新模板会成为当前模板，原模板保持不变。选择或新建模板后，点击「保存模板」会直接更新当前模板。没有选中模板时，「保存模板」不可用。
 
-模板按登录用户保存在当前浏览器。下次进入「财务分析」，从「选择模板」即可按保存时的起始日期、终止日期和粒度恢复并重新查询。应用查询条件、编辑图表或调整布局后，当前模板仍保持选中。
+模板跟随当前数据源，服务端按登录用户隔离。文件模式请再保存工作簿。下次进入「财务分析」，从「选择模板」恢复并重新查询。固定日期保持原值，相对时间按本次执行日重新计算，粒度独立保存。应用查询条件、编辑图表或调整布局后，当前模板仍保持选中。
 
 财务分析桌面端采用左右两栏。左栏可搜索和恢复模板，也可点击模板旁的删除按钮并确认删除。删除当前模板后，分析区仍保留已打开的图表和查询条件。分隔线上的箭头可折叠或展开列表，拖动分隔线可调整宽度。查询条件、保存操作和图表位于右栏。窄屏下，模板列表位于分析区上方。
 

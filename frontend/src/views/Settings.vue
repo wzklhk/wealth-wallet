@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { defineAsyncComponent, computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ArrowDownUp, DatabaseBackup, Download, FolderOpen, Pencil, Plus, Upload } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { confirm } from '../confirm'
@@ -43,11 +43,24 @@ let rateFormVersion = 0
 const rate = reactive({base_currency:'USD',quote_currency:'CNY',rate:'',rate_date:localDate(),source:''})
 const currencyName = (code: string) => wallet.currencyNames[code]?.[wallet.language] ?? code
 const file = ref<File>()
+const SourcePanel = import.meta.env.WALLET_ANDROID === 'true' ? defineAsyncComponent(()=>import('../components/SourcePanel.vue')) : null
+async function chooseFile() {
+  if (import.meta.env.WALLET_ANDROID !== 'true') return fileInput.value?.click()
+  try {
+    file.value = await (await import('../platform/native')).pickFile()
+    invalidate()
+  } catch(err) { error.value=err }
+}
 const fileInput = ref<HTMLInputElement>()
 const mapping = ref('{}')
 const importLedgerId = ref<number>()
 const writableLedgers = computed(() => wallet.ledgers.filter(row => row.role !== 'VIEWER'))
 const result = ref<ImportResult>()
+const scope = ref('all')
+const importScope = ref('all')
+const replace = ref(false)
+watch(importScope,()=>{replace.value=false;invalidate()})
+watch(replace,invalidate)
 const exportIds = ref<number[]>([])
 
 function invalidate() { result.value = undefined }
@@ -127,9 +140,14 @@ function downloadTemplate() {
 function importFile(preview: boolean) {
   if (!file.value) return
   const form = new FormData()
+  form.set('scope',importScope.value)
   form.set('file',file.value); form.set('preview',String(preview)); form.set('mapping',mapping.value)
   if (importLedgerId.value) form.set('ledger_id',String(importLedgerId.value))
   return run(async () => {
+    if (replace.value) {
+      if (!preview) await confirm(t('local.replace'))
+      form.set('replace','true')
+    }
     result.value = (await service.importFile<ImportResult>(form)).data
     if (result.value.saved) {
       await wallet.refreshLedgers()
@@ -138,13 +156,14 @@ function importFile(preview: boolean) {
   })
 }
 function exportFile(format: string) {
-  return run(() => service.exportFile(format, exportIds.value))
+  return run(() => service.exportFile(format, scope.value==='all' ? exportIds.value : [],scope.value))
 }
 </script>
 
 <template>
+  <SourcePanel v-if="SourcePanel" />
   <div class="page-heading"><div><h1>{{ t('common.settings') }}</h1><p>{{ t(wallet.capabilities.files ? 'excel.rates' : 'settings.description') }}</p></div></div>
-  <div v-if="wallet.capabilities.onlineRates" class="tabs"><button v-for="[value,title] in tabs" :key="value" :class="{active:tab === value}" @click="tab = value">{{ title }}</button></div>
+  <div class="tabs"><button v-for="[value,title] in tabs.filter(([v])=>wallet.capabilities.onlineRates || ['rates','data'].includes(v))" :key="value" :class="{active:tab === value}" @click="tab = value">{{ title }}</button></div>
   <p v-if="errorText && !rateDialog" class="notice error" role="alert">{{ errorText }}</p>
 
   <template v-if="tab === 'accounts'">
@@ -172,25 +191,27 @@ function exportFile(format: string) {
   </article>
 
   <div v-else-if="tab === 'data'" class="settings-grid">
-    <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.importData') }}</h2><p>{{ t('settings.importDescription') }}</p></div></div>
+    <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.importData') }}</h2><p>{{ t(wallet.capabilities.files ? 'modules.offline' : 'settings.importDescription') }}</p></div></div>
     <div class="data-form panel-form">
       <div class="import-file" role="group" aria-labelledby="import-file-label">
         <span id="import-file-label" class="import-file-label">{{ t('settings.file') }}</span>
-        <input ref="fileInput" type="file" accept=".xlsx,.csv" :disabled="busy" hidden @change="selectFile" />
+        <input ref="fileInput" type="file" :accept="wallet.capabilities.files ? '.xlsx' : '.xlsx,.csv'" :disabled="busy" hidden @change="selectFile" />
         <div class="inline-actions">
-          <button type="button" class="button secondary" :disabled="busy" aria-describedby="import-file-name" @click="fileInput?.click()">
+          <button type="button" class="button secondary" :disabled="busy" aria-describedby="import-file-name" @click="chooseFile">
             <FolderOpen :size="16" aria-hidden="true" />{{ t('settings.chooseFile') }}
           </button>
           <span id="import-file-name" class="import-file-name muted" role="status" :title="file?.name">{{ file?.name ?? t('settings.noFileSelected') }}</span>
         </div>
       </div>
-      <label>{{ t('settings.snapshotImportLedger') }}
+      <label>{{ t('settings.scope') }}<select v-model="importScope"><option v-for="key in ['all','catalog','rates','snapshots','records','templates']" :key="key" :value="key">{{ t('modules.'+key) }}</option></select></label>
+      <label v-if="wallet.capabilities.files && importScope==='all'"><input v-model="replace" type="checkbox" />{{ t('modules.replace') }}</label>
+      <label v-if="!wallet.capabilities.files">{{ t('settings.snapshotImportLedger') }}
         <el-select v-model="importLedgerId" :disabled="busy" clearable fit-input-width :aria-label="t('settings.snapshotImportLedger')" :placeholder="t('settings.chooseSnapshotLedger')">
           <el-option v-for="row in writableLedgers" :key="row.id" :label="row.name" :value="row.id" />
         </el-select>
       </label>
       <button class="button secondary form-submit" :disabled="busy" @click="downloadTemplate"><Download :size="16" />{{ t('settings.downloadTemplate') }}</button>
-      <el-collapse>
+      <el-collapse v-if="!wallet.capabilities.files">
         <el-collapse-item name="field-mapping" :title="t('settings.fieldMapping')">
           <label class="mapping-label">{{ t('settings.mappingDescription') }}<textarea v-model="mapping" :disabled="busy" placeholder='{"Ledgers":{"name":"Ledger name"}}'></textarea></label>
         </el-collapse-item>
@@ -199,9 +220,10 @@ function exportFile(format: string) {
       <div v-if="result" class="import-result"><strong>{{ result.saved ? t('settings.importSaved') : t('settings.importValidation') }}</strong><ul><li v-for="(count,name) in result.counts" :key="name">{{ importSheetLabel(name) }} · {{ t('settings.importCount', count) }}</li></ul>
       <ul v-if="result.errors.length" class="danger"><li v-for="(item,index) in result.errors" :key="index">{{ t(item.column ? 'settings.importCell' : 'settings.importRow', { ...item, sheet: importSheetLabel(item.sheet), message: translateImportError(item.message) }) }}</li></ul></div>
     </div></article>
-    <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.exportLedgers') }}</h2><p>{{ t('settings.exportDescription') }}</p></div></div><div class="data-form panel-form">
-      <el-select v-model="exportIds" multiple collapse-tags fit-input-width :placeholder="t('settings.allAccessibleLedgers')" :aria-label="t('settings.exportLedgers')"><el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" /></el-select>
-      <div class="inline-actions"><button class="button secondary" :disabled="busy" @click="exportFile('xlsx')"><Download :size="16" />Excel</button><button class="button secondary" :disabled="busy" @click="exportFile('json')"><Download :size="16" />JSON</button></div>
+    <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.exportLedgers') }}</h2><p>{{ t(wallet.capabilities.files ? 'modules.plain' : 'settings.exportDescription') }}</p></div></div><div class="data-form panel-form">
+      <label>{{ t('settings.scope') }}<select v-model="scope"><option v-for="key in ['all','catalog','rates','snapshots','records','templates']" :key="key" :value="key">{{ t('modules.'+key) }}</option></select></label>
+      <el-select v-if="!wallet.capabilities.files && scope==='all'" v-model="exportIds" multiple collapse-tags fit-input-width :placeholder="t('settings.allAccessibleLedgers')" :aria-label="t('settings.exportLedgers')"><el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" /></el-select>
+      <div class="inline-actions"><button class="button secondary" :disabled="busy" @click="exportFile('xlsx')"><Download :size="16" />Excel</button><button v-if="!wallet.capabilities.files && scope==='all'" class="button secondary" :disabled="busy" @click="exportFile('json')"><Download :size="16" />JSON</button></div>
     </div></article>
   </div>
 

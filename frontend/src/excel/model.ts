@@ -8,6 +8,8 @@ import type { AccountFields, FinancialRecord, LedgerFields, Rate, Snapshot } fro
 interface FileLedger extends LedgerFields { id: number; ledger_key: string }
 interface FileAccount extends AccountFields { id: number; ledger_id: number; account_key: string }
 export interface WalletData {
+  templates?: import('zod').infer<typeof import('../../../shared/domain/templates.js').collection>
+  templateRevision?: number
   ledgers: FileLedger[]
   accounts: FileAccount[]
   snapshots: Snapshot[]
@@ -48,6 +50,7 @@ export function ledger(data: WalletData, fields: unknown, id?: number, key?: str
   const item = s.ledger.parse(fields)
   if (id) return Object.assign(find(data.ledgers, id), item)
   id = nextId(data.ledgers)
+  while (data.templates?.some(t=>t.query.ledgerIds.includes(id!))) id++
   const ledger_key = fileKey(data.ledgers.map(l => l.ledger_key), 'L', id, key)
   const row = { ...item, id, ledger_key }
   data.ledgers.push(row)
@@ -64,6 +67,7 @@ export function account(data: WalletData, fields: unknown, ledgerId?: number, id
     422, 'Opening date must precede existing snapshots and cannot be in the future')
   if (existing) return Object.assign(existing, item, { currency })
   id = nextId(data.accounts)
+  while (data.templates?.some(t=>t.query.accountId===id)) id++
   const account_key = fileKey(data.accounts.map(a => a.account_key), 'A', id, key)
   const row = { ...item, currency, id, ledger_id: parent.id, account_key }
   data.accounts.push(row)

@@ -1,0 +1,7 @@
+{
+  "appId": "dev.wealthwallet.app",
+  "appName": "Wealth Wallet",
+  "webDir": "dist-android",
+  "loggingBehavior": "none",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
+}

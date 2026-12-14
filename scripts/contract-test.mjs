@@ -1,4 +1,5 @@
-import { fork } from 'node:child_process'
+import { workspaces } from './workspaces.mjs'
+import { fork, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
@@ -29,7 +30,7 @@ async function check(backend, encrypted, phase) {
   let cookie = ''
   async function call(method, path, body, status=200) {
     const form = body instanceof FormData
-    const headers = {cookie, 'X-Wealth-Request':'1'}
+    const headers = {connection:'close',cookie, 'X-Wealth-Request':'1'}
     if (body && !form) headers['Content-Type']='application/json'
     const result = await fetch(front+'/api'+path, {method,headers,body:form ? body : JSON.stringify(body)})
     assert.equal(result.status,status,method+' '+path+' returned '+result.status)
@@ -71,9 +72,49 @@ async function check(backend, encrypted, phase) {
     }
     assert.equal((await call('GET','/accounts'))[0].name, phase===2?'Updated':'Cash')
     assert.equal((await call('GET','/snapshots?paginate_by_date=true&limit=1&account_id=1'))[0].balance,'321.09')
+    const path='/analysis-templates'
+    const items=workspaces()
+    if (phase===0) {
+      await call('PUT',path,{revision:0,items})
+      await call('PUT',path,{revision:0,items:[]},409)
+      await call('POST','/auth/logout',undefined,204)
+      await call('GET',path,undefined,401)
+      await call('POST','/auth/login',{username:'admin',password:admin})
+      writeFileSync(join(dir,encrypted+'.xlsx'),await call('GET','/exports/xlsx'))
+    }
+    const saved=await call('GET',path)
+    assert.deepEqual(saved.items,items)
+    if (phase===1) {
+      await call('PUT',path,{revision:saved.revision,items:[]})
+      const input=join(dir,encrypted+'.xlsx')
+      const output=join(dir,encrypted+'-local.xlsx')
+      const codec=spawn(process.execPath,['node_modules/vitest/vitest.mjs','run','src/excel/templates.test.ts'],{
+        cwd:resolve('frontend'),stdio:'inherit',
+        env:{...process.env,APP_MODE:'standalone',WALLET_CONTRACT_INPUT:input,WALLET_CONTRACT_OUTPUT:output},
+      })
+      assert.equal((await once(codec,'exit'))[0],0)
+      const form=new FormData()
+      form.set('file',new Blob([readFileSync(input)]),'backup.xlsx')
+      form.set('preview','true')
+      const preview=await call('POST','/imports',form)
+      assert.deepEqual(preview.errors,[])
+      assert.deepEqual((await call('GET',path)).items,[])
+      form.set('preview','false')
+      assert.equal((await call('POST','/imports',form)).saved,true)
+      const restored=await call('GET',path)
+      assert.deepEqual(restored.items,items)
+      await call('PUT',path,{revision:restored.revision,items:[]})
+      form.set('file',new Blob([readFileSync(output)]),'local.xlsx')
+      const local=await call('POST','/imports',form)
+      assert.equal(local.saved,true,JSON.stringify(local.errors))
+      assert.deepEqual((await call('GET',path)).items,items)
+    }
     if(phase===1) await call('PUT','/accounts/1',{name:'Updated'})
     const report = await call('GET','/dashboard?day=2025-04-05&currency=CNY')
     assert.equal(report.net_worth,'321.09')
+    const quarters=await call('GET','/analytics?start=2024-12-29&day=2025-04-05&granularity=quarter')
+    assert.equal(quarters.history_granularity,'quarter')
+    assert.deepEqual(quarters.history.map(h=>h.date),['2024-12-31','2025-03-31','2025-04-05'])
     const extra=await call('POST','/ledgers',{name:'Temporary'},201)
     assert.equal((await call('PUT','/ledgers/'+extra.id,{name:'Edited'})).name,'Edited')
     await call('DELETE','/ledgers/'+extra.id,undefined,204)

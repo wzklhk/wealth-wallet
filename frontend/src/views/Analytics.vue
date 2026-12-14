@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { BookmarkCheck, BookmarkPlus } from 'lucide-vue-next'
 import { isSnapshotChart, readChartWorkspace, type ChartWorkspace } from '../analytics-charts'
-import { analyticsQueryFromRoute, analyticsQueryParams, analyticsRangeError, snapshotAnalyticsQuery } from '../analytics-query'
+import { resolveTimeRange, analyticsQueryFromRoute, analyticsQueryParams, analyticsRangeError, snapshotAnalyticsQuery } from '../analytics-query'
 import {
   copyAnalyticsSetup, readAnalyticsTemplates, saveAnalyticsTemplate, templateNameLimit, type AnalyticsTemplate,
 } from '../analytics-templates'
+import { templateRepository } from '../services/templates'
 import { errorMessage } from '../api'
 import { walletService as service } from '../services/wallet'
 import AnalyticsCharts from '../components/AnalyticsCharts.vue'
@@ -49,12 +50,44 @@ watch(storageKey, key => {
   try { workspace.value = readChartWorkspace(key ? preferences.getItem(key) : null) }
   catch { workspace.value = readChartWorkspace(null) }
 }, { immediate: true })
-watch(templatesKey, key => {
+const provider = templateRepository()
+const description = ref('')
+const editing = ref(false)
+const ready = ref(false)
+watch(templatesKey, async (key, _, cleanup) => {
+  let stale = false
+  cleanup(() => { stale = true })
+  ready.value = false
   templateDialogOpen.value = false
   activeTemplateName.value = ''
-  try { templates.value = key ? readAnalyticsTemplates(preferences.getItem(key)) : [] }
-  catch { templates.value = [] }
+  templates.value = []
+  try {
+    const items = await provider.load()
+    if (stale) return
+    templates.value = items
+    ready.value = true
+    if (!wallet.user || items.length || wallet.capabilities.sessionTemplates) return
+    const legacy = readAnalyticsTemplates(preferences.getItem(key))
+    if (legacy.length) {
+      await confirm(t('analytics.migrate'))
+      if (!stale) {
+        templates.value = await provider.save(legacy)
+        localStorage.removeItem(key)
+      }
+    }
+  } catch (err) {
+    if (!stale && err instanceof Error) ElMessage.error(errorMessage(err))
+  }
 }, { immediate: true })
+
+async function moveTemplate(direction:number) {
+  const list = [...templates.value]
+  const i = list.findIndex(item => item.name === activeTemplateName.value)
+  if (i < 0 || !list[i+direction]) return
+  list.splice(i+direction,0,...list.splice(i,1))
+  try { templates.value = await provider.save(list) }
+  catch (err) { ElMessage.error(errorMessage(err)) }
+}
 
 function saveWorkspace(next: ChartWorkspace) {
   workspace.value = next
@@ -65,23 +98,33 @@ function saveWorkspace(next: ChartWorkspace) {
 
 function applyQuery() {
   if (queryValidation.value) return false
+  Object.assign(draft.value, resolveTimeRange(draft.value))
   applied.value = snapshotAnalyticsQuery(draft.value)
   expanded.value = false
   return true
 }
 
-function openTemplateDialog() {
-  templateName.value = ''
+function resume() {
+  if (applied.value.period !== 'custom')
+    applied.value = {...applied.value,...resolveTimeRange(applied.value)}
+}
+window.addEventListener('wallet-resume',resume)
+onUnmounted(()=>window.removeEventListener('wallet-resume',resume))
+
+function openTemplateDialog(edit = false) {
+  editing.value = edit
+  templateName.value = edit ? activeTemplateName.value : ''
+  description.value = edit ? templates.value.find(t=>t.name===activeTemplateName.value)?.description ?? '' : ''
   templateError.value = ''
   templateDialogOpen.value = true
 }
 
-function saveTemplate(mode: 'current' | 'new') {
+async function saveTemplate(mode: 'current' | 'new') {
   const name = mode === 'current' ? activeTemplateName.value : templateName.value.trim()
   const key = templatesKey.value
   if (!key || !name || name.length > templateNameLimit) return
   function showError(message: string) {
-    if (mode === 'new') templateError.value = message
+    if (templateDialogOpen.value) templateError.value = message
     else ElMessage.error(message)
   }
   if (queryValidation.value) {
@@ -91,8 +134,10 @@ function saveTemplate(mode: 'current' | 'new') {
   }
   const query = snapshotAnalyticsQuery(draft.value)
   try {
-    const saved = readAnalyticsTemplates(preferences.getItem(key))
-    const snapshot = { name, ...copyAnalyticsSetup(query, workspace.value) }
+    const saved = templates.value
+    const prior = mode === 'current' ? saved.find(item=>item.name === name) : undefined
+    const snapshot = { ...prior, name, updated_at:new Date().toISOString(),
+      description: templateDialogOpen.value ? description.value.trim() : prior?.description, ...copyAnalyticsSetup(query, workspace.value) }
     const result = saveAnalyticsTemplate(saved, snapshot, mode)
     if ('error' in result) {
       templates.value = saved
@@ -100,14 +145,19 @@ function saveTemplate(mode: 'current' | 'new') {
       showError(t(result.error))
       return
     }
-    preferences.setItem(key, JSON.stringify(result.templates))
-    templates.value = result.templates
-  } catch {
-    showError(t('analytics.templateSaveFailed'))
+    if (editing.value && templateDialogOpen.value) {
+      if (saved.some(x=>x !== prior && x.name.toLowerCase() === templateName.value.trim().toLowerCase()))
+        return showError(t('analytics.templateNameTaken'))
+      snapshot.name = templateName.value.trim()
+    }
+    templates.value = await provider.save(result.templates)
+    activeTemplateName.value = snapshot.name
+  } catch (err) {
+    showError(t('analytics.templateSaveFailed') + ' ' + errorMessage(err))
     return
   }
   templateDialogOpen.value = false
-  activeTemplateName.value = name
+  if (wallet.capabilities.files && !wallet.capabilities.indexed) return ElMessage.info(t('excel.templates'))
   ElMessage.success(t(mode === 'current' ? 'analytics.templateUpdated' : 'analytics.templateSaved'))
 }
 
@@ -115,7 +165,7 @@ function restoreTemplate(name: string) {
   const template = templates.value.find(item => item.name === name)
   if (!template) return
   const saved = copyAnalyticsSetup(template.query, template.workspace)
-  draft.value = saved.query
+  draft.value = {...saved.query,...resolveTimeRange(saved.query)}
   if (!applyQuery()) {
     expanded.value = true
     return
@@ -133,10 +183,9 @@ async function removeTemplate(name: string) {
   if (templatesKey.value !== key) return
 
   try {
-    const saved = readAnalyticsTemplates(preferences.getItem(key))
+    const saved = templates.value
     const next = saved.filter(template => template.name !== name)
-    if (next.length < saved.length) preferences.setItem(key, JSON.stringify(next))
-    templates.value = next
+    templates.value = await provider.save(next)
     if (activeTemplateName.value === name) activeTemplateName.value = ''
     ElMessage.success(t('analytics.templateDeleted'))
   } catch {
@@ -161,7 +210,7 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
   loading.value = true
   try {
     const { data } = await service.analytics<Report>({ signal: controller.signal, params: {
-      ...analyticsQueryParams(query),
+      ...analyticsQueryParams({...query,...resolveTimeRange(query)}),
       include_allocation_history: includeHistory || undefined,
     } })
     if (!controller.signal.aborted) report.value = data
@@ -188,10 +237,16 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
             @change="restoreTemplate">
             <el-option v-for="template in templates" :key="template.name" :label="template.name" :value="template.name" />
           </el-select>
+          <template v-if="activeTemplateName">
+            <button class="button secondary compact" @click="openTemplateDialog(true)">{{ t('analytics.rename') }}</button>
+            <button class="button secondary compact" @click="moveTemplate(-1)">↑</button>
+            <button class="button secondary compact" @click="moveTemplate(1)">↓</button>
+            <button class="button secondary compact" @click="removeTemplate(activeTemplateName)">{{ t('common.delete') }}</button>
+          </template>
           <button type="button" class="button secondary compact" :disabled="!activeTemplateName" @click="saveTemplate('current')">
             <BookmarkCheck :size="16" aria-hidden="true" />{{ t('analytics.saveTemplate') }}
           </button>
-          <button type="button" class="button secondary compact" :title="t('analytics.newTemplate')" @click="openTemplateDialog">
+          <button type="button" class="button secondary compact" :title="t('analytics.newTemplate')" :disabled="!ready" @click="openTemplateDialog()">
             <BookmarkPlus :size="16" aria-hidden="true" />{{ t('analytics.saveToTemplate') }}
           </button>
         </div>
@@ -206,12 +261,13 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
         @update:layout="saveWorkspace({ ...workspace, layout: $event })" />
     </AnalyticsTemplateSidebar>
 
-    <el-dialog v-model="templateDialogOpen" :title="t('analytics.newTemplate')" width="min(460px, 94vw)">
-      <form class="data-form" @submit.prevent="saveTemplate('new')">
-        <p class="muted">{{ t(wallet.capabilities.sessionTemplates ? 'excel.templates' : 'analytics.templateContents') }}</p>
+    <el-dialog v-model="templateDialogOpen" :title="t(editing ? 'analytics.rename' : 'analytics.newTemplate')" width="min(460px, 94vw)">
+      <form class="data-form" @submit.prevent="saveTemplate(editing ? 'current' : 'new')">
+        <p class="muted">{{ t(wallet.capabilities.files && !wallet.capabilities.indexed ? 'excel.templates' : 'analytics.templateContents') }}</p>
         <label>{{ t('analytics.templateName') }}
           <input v-model="templateName" :maxlength="templateNameLimit" required @input="templateError = ''" />
         </label>
+        <label>{{ t('analytics.description') }}<textarea v-model="description" /></label>
         <p v-if="templateError" class="notice error" role="alert">{{ templateError }}</p>
         <div class="query-actions">
           <button type="button" class="button secondary" @click="templateDialogOpen = false">{{ t('common.cancel') }}</button>

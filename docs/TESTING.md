@@ -2,7 +2,22 @@
 
 测试日期为 2026-12-13 至 14 日。环境为 Windows、Node.js 24.11.1、Python 3.12、Playwright 1.66.0。测试使用隔离临时目录、独立数据库、随机凭据和合成账本，不依赖现有个人账本。
 
-## 实测结果
+## 2026-12-14 Android 和工作台升级
+
+在临时 SQLite 上跑 `APP_MODE=server` 配合两种 BACKEND_TYPE 的测试，使用 node scripts/contract-test.mjs 做交替启动测试。契约测试会生成临时文件，调用 Vitest 实际解析 Python 和 Node 工作簿，再将离线引擎写出的 XLSX 导入另一端。用例包含重复登录、版本冲突、预览回滚、多图顺序、中文长文本、动态范围及固定日期。移动本地版复用同一编解码器。设备测试另行验证系统文件操作。本轮没有复测 MySQL 和 PostgreSQL。
+
+在已完成 Android 构建且仅连接专用空白模拟器时，可从 frontend/android 运行 `./gradlew :app:connectedDebugAndroidTest`。Windows 使用 gradlew.bat。测试创建临时库，验证版本 1 到 2、外键失败整批回滚、长整数和 Activity 重启。额外参数 `-Pandroid.testInstrumentationRunnerArguments.emptyTestWallet=yes` 会在专用空钱包通过真实 Vue 表单新建名为 WalletTest 的模板并重启恢复，不能对个人钱包使用。
+
+本轮 Android 15 模拟器在飞行模式下完成冷启动、SQLite、系统选择和保存工作簿、分享面板、工作簿预览、导入和覆盖安装后数据核对。没有选择分享对象。Android 13 仅检查包内最低版本，未连接真机。Remote 需要可访问且证书受设备信任的 HTTPS 环境才能进行完整验收。
+
+### 本轮验证记录
+
+- Python 全套 56 通过、1 跳过，另跑新增工作台用例 1 通过。Node 19 通过，配置 5 通过，前端 63 通过。契约脚本 6 阶段通过，涵盖 58 个 API 操作的契约检查和跨年季度截断。浏览器离线文件和 IndexedDB 测试在增加季度分组前执行。
+- Android 首次组合运行超时，分开执行数据库和界面用例通过。Python 工作簿导入模拟器，强制停止和覆盖安装后，SQLite 完整性检查通过，金额为整数 32109，界面为 ¥321.09。两份导入模板保留 36000 字符描述样例、三列和图表顺序。模拟器导出的工作簿由 Python 和 Node 解析。未穷举全部设备间交换方向。
+- 飞行模式下在设置填写 https://wallet.invalid 并保存，显示网络不可用，当前数据源保持 SQLite。未验证有效 HTTPS 服务器的登录、会话恢复和反复成功切换。
+- 统一入口构建 Debug APK，apksigner 验证 Android Debug 签名，包内 minSdk 33、targetSdk 36。无签名配置时统一入口拒绝 Release。单独执行 Gradle assembleRelease、bundleRelease 检查编译，产物均未签名，不能发布。
+
+## 升级前基线结果
 
 | 场景 | 结果与范围 |
 | --- | --- |
@@ -57,10 +72,10 @@ node scripts/server-browser-test.mjs
 
 首次浏览器测试写出 standalone.xlsx，契约测试导入并产生 python.xlsx 与 node.xlsx，第二次浏览器测试读取两份服务器文件。远程数据库套件配置见 DATABASE.md。跨后端数据库服务器往返使用本次单独搭建的临时实例，仓库内 contract-test 默认只使用临时 SQLite。
 
-## 未验证和限制
+## 升级前基线的未验证项和限制
 
 - 未在原生 Linux、macOS、Docker、真实 HTTPS 反代、无 Python / Node 的独立电脑上运行。浏览器离线测试在构建进程退出后进行，自动化本身使用 Node。未手动按 Ctrl+C，测试通过父进程断开触发相同的停止流程。
 - 未自动操作系统文件选择器或以原生权限覆盖用户文件。自动化使用文件输入和下载降级，句柄复用、取消、权限撤销和写入失败由单元测试覆盖。
 - 未逐项验证各浏览器中的全部高级图表、辅助功能、联网参考汇率、历史大库和并发压力。未用生产密钥、生产库或异构历史 SQLCipher 参数测试。
 - 旧版 Node 业务代码保留 JavaScript，入口、权限和时间规范使用 TypeScript。OpenAPI 中动态报表只约束核心字段。校验错误的文字及部分类型标签由各端校验器生成。
-- 文件格式只交换五张业务表。登录权限、归档及修订历史、模板、报表和工作簿样式不随文件完整迁移。IndexedDB 为明文，请定期使用「加密保存」。
+- 旧版 v1 文件格式只交换五张业务表。登录权限、归档及修订历史、模板、报表和工作簿样式不随文件完整迁移。IndexedDB 为明文，请定期使用「加密保存」。

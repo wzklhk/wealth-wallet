@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  analyticsPeriods, analyticsRangeError, historyGranularities, isRecentRange, recentDates, recentRangeLimits,
+  analyticsPeriods, analyticsRangeError, historyGranularities, isRecentRange, resolveTimeRange, recentDates, recentRangeLimits,
   type AnalyticsRange, type RangeUnit, type RecentRange,
 } from '../analytics-query'
 import { localDate } from '../format'
@@ -24,7 +24,7 @@ function changePeriod(period: AnalyticsRange['period']) {
 }
 
 function changeRecent(value: RecentRange) {
-  const dates = isRecentRange(value) ? recentDates(localDate(), value) : {}
+  const dates = isRecentRange(value) ? resolveTimeRange({...range.value, period:'recent', recent:value}) : {}
   update({ ...dates, period: 'recent', recent: value })
 }
 
@@ -56,6 +56,7 @@ function changeUnit(unit: RangeUnit) {
         <label>{{ t('analytics.recentUnit') }}
           <el-select :model-value="recent.unit" :aria-label="t('analytics.recentUnit')" @change="changeUnit">
             <el-option value="days" :label="t('analytics.rangeDays')" />
+            <el-option v-for="unit in ['weeks','quarters','years']" :key="unit" :value="unit" :label="t('analytics.'+unit)" />
             <el-option value="months" :label="t('analytics.rangeMonths')" />
           </el-select>
         </label>
