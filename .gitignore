@@ -37,6 +37,14 @@ __pycache__/
 /backend/build/
 /backend/python/build/
 *.wwx
+*.xlsx
+*.xls
+*.csv
+exports/
+.ipynb_checkpoints/
+.colab/
+*.partial
+drive/
 
 # Node.js 和 Vite 构建产物
 node_modules/

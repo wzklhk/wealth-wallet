@@ -1,5 +1,7 @@
 # 财富钱包（Wealth Wallet）
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/wzklhk/wealth-wallet/blob/main/colab.ipynb)
+
 同一套 Vue 页面支持 FastAPI、Fastify、浏览器离线 HTML 和 Android 13+。账本以余额快照为核心，支持多币种、资产负债、历史净值与收支分析。
 
 [在线打开文件版](https://wzklhk.github.io/wealth-wallet/) · [下载离线版](https://github.com/wzklhk/wealth-wallet/releases/latest/download/wealth-wallet.html)
@@ -8,12 +10,15 @@
 
 ## 快速启动
 
+在 [Google Colab](colab/README.md) 选择 CPU，审查代码后按顺序执行或 Run All。默认使用 Python 和临时加密库，按提示输入并另存密钥和初始密码。需要持久化时先在第 2 节开启 Drive。登录后可直接在 Notebook 查询模板、查看趋势和交换 Excel。结束时执行 `wallet.stop()` 并确认备份成功。异常断开可能丢失未备份的更改。
+
 在项目根目录修改 `.env`。首次安装可参考 [.env.example](.env.example)，升级时只合并需要的键，保留已有数据库地址和密码。Windows 运行 `.\run.ps1`，Linux 或 macOS 运行 `bash run.sh`。无需额外的模式参数。
 
 | 示例 | APP_MODE | BACKEND_TYPE | 使用方法 |
 | --- | --- | --- | --- |
 | [Python](docs/examples/python.env) | server | python | 浏览器访问 http://127.0.0.1:8888 |
 | [Node.js](docs/examples/node.env) | server | node | 使用同一前端地址 |
+| [Colab 环境](colab.ipynb) | server 或 standalone | 默认 python，可选 node | Notebook 内交互或导出单文件 |
 | [离线](docs/examples/standalone.env) | standalone | 忽略 | 双击 dist/standalone/index.html |
 | [Android](docs/ANDROID.md) | android | 忽略 | 默认构建 Debug APK，安装后默认使用私有 SQLite |
 
@@ -36,6 +41,7 @@ backend/python/         app、migrations、tests、pyproject.toml
 backend/node/           src、tests、package.json、tsconfig.json
 shared/                 contracts、schemas、domain
 scripts/                run.mjs、契约和浏览器测试
+colab/、colab.ipynb     运行时、加密备份、认证分析与 Notebook
 docs/                   部署、迁移、接口、架构和回归说明
 dist/                   server、standalone 和 android（自动生成）
 data/、backups/         默认数据库和备份（按需生成）
@@ -45,6 +51,7 @@ data/、backups/         默认数据库和备份（按需生成）
 | 辅助命令 | 服务模式 | 离线模式 |
 | --- | --- | --- |
 | default 或无参数 | 检查端口和依赖、迁移、构建并运行 | 构建、检查、退出 |
+| prepare | 准备前后端依赖 | 准备前端依赖 |
 | build | 只构建生产前端 | 同上 |
 | start | 使用已有生产构建 | 同上 |
 | dev | 启动 API 与 Vite 前端热更新 | 仅启动 Vue / Vite 热更新，默认 http://127.0.0.1:8888 |

@@ -9,7 +9,7 @@ import { runtime, root } from '../frontend/mode.mjs'
 
 process.chdir(root)
 const [command = 'default', ...args] = process.argv.slice(2)
-const usage = 'run.ps1 / bash run.sh [default|build|start|dev|test|migrate|demo|help]'
+const usage = 'run.ps1 / bash run.sh [default|prepare|build|start|dev|test|migrate|demo|help]'
 const win = process.platform === 'win32'
 const pyDir = 'backend/python'
 const nodeDir = 'backend/node'
@@ -50,7 +50,14 @@ function dependencies(dir) {
 }
 function python() {
   const exe = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
-  if (!existsSync(exe)) run(win ? 'python' : 'python3', ['-m', 'venv', '.venv'])
+  const colab = process.env.APP_RUNTIME === 'colab' && !win
+  if (!existsSync(exe)) {
+    const withoutPip = colab && spawnSync('python3', ['-c', 'import ensurepip']).status !== 0
+    run(win ? 'python' : 'python3', ['-m', 'venv', ...(withoutPip ? ['--without-pip'] : []), '.venv'])
+  }
+  // Minimal Linux images can omit ensurepip. Only install into the isolated venv.
+  if (colab && spawnSync(exe, ['-c', 'import pip']).status !== 0)
+    run('python3', ['-m', 'pip', '--python', exe, 'install', 'pip'])
   const probe = 'import sys; assert sys.version_info >= (3,11); import fastapi,uvicorn,sqlalchemy,alembic,argon2,multipart,openpyxl,dotenv,babel,defusedxml,sqlcipher3,pymysql,psycopg'
   const test = command === 'test'
   if (spawnSync(exe, ['-c', probe + (test ? ',pytest,httpx' : '')]).status !== 0)
@@ -86,6 +93,11 @@ async function serve(cfg, py, dev) {
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal, stop)
   if (process.send) process.once('disconnect', stop)
   const exited = once(api, 'exit')
+  if (process.env.APP_RUNTIME === 'colab') {
+    process.stdin.once('end', stop)
+    process.stdin.resume()
+    exited.finally(() => process.stdin.pause())
+  }
   try {
     const health = 'http://' + (cfg.backHost === '0.0.0.0' ? '127.0.0.1' : cfg.backHost) + ':' + cfg.backPort + '/api/health'
     const deadline = Date.now() + 60000
@@ -105,11 +117,19 @@ async function serve(cfg, py, dev) {
 }
 async function main() {
   if (['help','-h','--help'].includes(command)) return console.log(usage)
-  if (!['default','build','start','dev','test','migrate','demo'].includes(command) ||
+  if (!['default','prepare','build','start','dev','test','migrate','demo'].includes(command) ||
       (args.length && command !== 'demo')) throw Error(usage)
   const [major,minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
   const cfg = runtime(process.env, { dev: command === 'dev' })
+  if (command === 'prepare') {
+    dependencies('frontend')
+    if (!cfg.local && !cfg.android) {
+      if (cfg.backend === 'python' || process.env.APP_RUNTIME === 'colab') python()
+      if (cfg.backend === 'node') dependencies(nodeDir)
+    }
+    return
+  }
   if (cfg.android) {
     if (!['default','build','test'].includes(command)) throw Error('Use build or test in Android mode')
     if (command==='test') { dependencies('frontend'); return npm('frontend','test') }

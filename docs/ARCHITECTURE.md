@@ -18,6 +18,23 @@ Python 端使用 FastAPI、SQLAlchemy、Pydantic、Alembic 和 openpyxl。Node �
 | 月度汇总生效 | 保留实际创建时间 | 从月初起生效 |
 | 终端 | 持续运行 | 构建后退出 |
 
+## Colab 运行环境
+
+`APP_RUNTIME=colab` 与 `APP_MODE` 正交。[Notebook](../colab/README.md) 通过子进程环境传递配置，复用现有生产前端、同源代理、两种后端和离线构建。启动器监听 Notebook 管道结束以停止服务。端口预览不修改 CSP 或会话策略。数据库维护子进程在项目 venv 运行，两个后端共用 SQLCipher 维护工具。七张核心业务表、会话和限流表、迁移版本保持原样。
+
+```mermaid
+flowchart LR
+  N[Colab Notebook] --> R[scripts/run.mjs]
+  R --> V[Vue 生产前端]
+  R --> H[Standalone HTML]
+  N -->|登录和同源 API| V
+  V -->|/api| A[FastAPI 或 Fastify]
+  A --> D[(本地 SQLCipher)]
+  N --> Q[Vue 查询和日期模块]
+  D <-->|SQLite Backup API| S[本地快照和校验]
+  S <-->|显式启用| G[Drive 版本备份]
+```
+
 ## Android
 
 [原生工程](ANDROID.md)放在 frontend 下复用 npm 锁。Vue 的平台判断和 CSS 断点独立。Local 使用 local.ts、同一校验与 Decimal 报表引擎，写入经 WalletPlugin 到 SQLite。Remote 复用 REST 语义，原生 HTTPS 负责会话和传输。切换后重新引导应用，旧文档的请求无法修改新页面的 Store。服务器使用原有两个独立进程入口，App 内无服务进程。跨库迁移只通过用户主动操作的 [Excel](EXCEL_SCHEMA.md)。

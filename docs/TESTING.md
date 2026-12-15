@@ -1,5 +1,7 @@
 # 回归结果
 
+Colab 适配见[用例](testing/colab/test-cases.md)和[执行报告](testing/colab/test-report.md)。运行时测试使用独立临时数据库，真实云端验证单列。
+
 测试日期为 2026-12-13 至 14 日。环境为 Windows、Node.js 24.11.1、Python 3.12、Playwright 1.66.0。测试使用隔离临时目录、独立数据库、随机凭据和合成账本，不依赖现有个人账本。
 
 ## 2026-12-14 Android 和工作台升级
