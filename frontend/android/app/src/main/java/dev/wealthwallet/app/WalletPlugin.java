@@ -30,6 +30,19 @@ public class WalletPlugin extends Plugin {
         io.shutdown();
     }
 
+    @PluginMethod public void setBarTheme(PluginCall call) {
+        String background = call.getString("background", "");
+        if (!background.matches("#[0-9a-fA-F]{6}")) {
+            call.reject("Invalid theme color");
+            return;
+        }
+        var activity = (MainActivity) getActivity();
+        activity.runOnUiThread(() -> {
+            activity.applyBarTheme(call.getBoolean("dark", true), android.graphics.Color.parseColor(background));
+            call.resolve();
+        });
+    }
+
     @PluginMethod public void read(PluginCall call) {
         io.execute(() -> {
             try { call.resolve(db.read()); }

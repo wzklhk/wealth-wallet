@@ -3,6 +3,7 @@ import type { WalletData } from '../excel/model'
 import { source } from '../config/capabilities'
 
 interface WalletPlugin {
+  setBarTheme(value:{dark:boolean;background:string}): Promise<void>
   read(): Promise<{revision:number;data:WalletData}>
   write(value:{revision:number;data:WalletData}): Promise<void>
   http(value:object): Promise<{status:number;body:string}>

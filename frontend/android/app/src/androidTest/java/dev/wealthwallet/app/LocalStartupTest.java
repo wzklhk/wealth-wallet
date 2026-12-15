@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 public class LocalStartupTest {
-    private void waitFor(MainActivity activity, String expression) throws Exception {
+    static void waitFor(MainActivity activity, String expression) throws Exception {
         for (int attempt = 0; attempt < 60; attempt++) {
             var state = new CompletableFuture<String>();
             activity.runOnUiThread(() -> activity.getBridge().getWebView().evaluateJavascript(

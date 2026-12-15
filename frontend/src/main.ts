@@ -24,6 +24,21 @@ createApp(App).use(createPinia()).use(router).use(i18n)
   .mount('#app')
 
 if (import.meta.env.WALLET_ANDROID === 'true') {
+  // Chromium can scroll to the focused field before the IME resizes the native container.
+  let viewportHeight = window.innerHeight
+  window.addEventListener('resize', () => {
+    const shrinking = window.innerHeight < viewportHeight
+    viewportHeight = window.innerHeight
+    if (!shrinking) return
+    requestAnimationFrame(() => {
+      const field = document.activeElement
+      if (!(field instanceof HTMLElement) || !field.matches('input, textarea, [contenteditable="true"]')) return
+      const rect = field.getBoundingClientRect()
+      if (rect.bottom > window.innerHeight || rect.top < 0) {
+        field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+      }
+    })
+  })
   Object.assign(window,{walletBack() {
     const overlay = [...document.querySelectorAll<HTMLElement>('.el-message-box__close, .el-dialog__headerbtn, .mobile-scrim')]
       .filter(el=>el.getClientRects().length).at(-1)

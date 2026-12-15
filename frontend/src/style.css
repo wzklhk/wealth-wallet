@@ -379,5 +379,6 @@ td > input { width: 100%; min-width: 108px; }
   .icon-button { min-width: 40px; }
   .data-form input, .data-form select, textarea { max-width: 100%; font-size:16px; }
   .sidebar { max-height: 100dvh; overflow-y:auto; }
-  .page-content { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  :root:not(.native-insets) .page-content { --safe-bottom: env(safe-area-inset-bottom); }
+  .page-content { padding-bottom: calc(24px + var(--safe-bottom, 0px)); }
 }

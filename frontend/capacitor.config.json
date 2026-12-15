@@ -3,5 +3,6 @@
   "appName": "Wealth Wallet",
   "webDir": "dist-android",
   "loggingBehavior": "none",
+  "plugins": { "SystemBars": { "disabled": true } },
   "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
 }

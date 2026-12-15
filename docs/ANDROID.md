@@ -1,5 +1,7 @@
 # Android 13+ 构建与使用
 
+安全区域的实现、设备用例和执行记录见[系统栏适配验证](ANDROID_INSETS.md)。
+
 ## 环境
 
 从仓库根目录使用原入口 `node scripts/run.mjs build`，或 Windows 的 `.\run.ps1 build`、Linux / macOS 的 `bash run.sh build`。配置放在根 .env，进程变量优先。其他模式不检查 Android 工具链。

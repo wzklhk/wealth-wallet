@@ -40,7 +40,16 @@ export const useWallet = defineStore('wallet', () => {
   watch(dark, value => {
     const root = document.documentElement
     root.classList.toggle('dark', value)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim())
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) {
+      const background = getComputedStyle(root).getPropertyValue('--bg').trim()
+      meta.setAttribute('content', background)
+      if (import.meta.env.WALLET_ANDROID === 'true') {
+        root.classList.add('native-insets')
+        void import('./platform/native').then(({ native }) => native.setBarTheme({ dark: value, background }))
+          .catch(error => console.warn('System bar theme update failed', error))
+      }
+    }
     remember('wealth-theme', value ? 'dark' : 'light-gold')
   }, { immediate: true })
   watch(hidden, value => remember('wealth-hidden', String(value)))
