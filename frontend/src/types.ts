@@ -49,6 +49,7 @@ export interface History extends HistoricalBalance {
   allocations?: Record<string, HistoricalAllocation[]>
 }
 export interface Report extends Totals {
+  allocation_accounts?: Array<Pick<Position, 'id' | 'name'>>
   date: string; currency: string; history: History[]; ledgers: LedgerTotals[]; accounts: Position[]
   history_granularity: HistoryGranularity
   allocations: Record<string, AssetAllocation[]>

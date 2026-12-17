@@ -1,9 +1,10 @@
 import json
+import re
 from datetime import date, datetime
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 
 from ..models import Account
@@ -47,6 +48,30 @@ class Query(Strict):
         return self
 
 
+def map_styles(item, ledger, account, exporting=False):
+    for chart in item["workspace"]["charts"]:
+        if not isinstance(chart, dict) or "seriesStyles" not in chart:
+            continue
+        mapped = {}
+        styles = chart["seriesStyles"]
+        for key, value in (styles.items() if isinstance(styles, dict) else []):
+            kind, _, raw = key.partition(":")
+            if kind in ("ledger", "account"):
+                try:
+                    keys = list(map(int, raw.split(","))) if exporting else json.loads(raw)
+                    if not isinstance(keys, list) or not keys:
+                        continue
+                    ids = [(ledger if kind == "ledger" else account)(k) for k in keys]
+                    if not all(ids):
+                        continue
+                    key = kind + ":" + (json.dumps(ids, ensure_ascii=False, separators=(",", ":"))
+                                        if exporting else ",".join(map(str, sorted(ids))))
+                except (TypeError, ValueError):
+                    continue
+            mapped[key] = value
+        chart["seriesStyles"] = mapped
+
+
 class Chart(Strict):
     id: int = Field(gt=0)
     title: str = Field(max_length=80)
@@ -55,6 +80,35 @@ class Chart(Strict):
     dimension: Literal["account_type", "ledger", "ledger_type", "account", "currency", "institution", "investable"]
     indicators: list[Literal["assets", "liabilities", "net_worth", "recorded_income", "recorded_expense"]]
     showLegend: bool
+    seriesStyles: dict | None = None
+
+    @field_validator("seriesStyles", mode="before")
+    @classmethod
+    def styles(cls, value):
+        result = {}
+        if not isinstance(value, dict):
+            return result
+        enums = {"symbolMode": ("all", "auto", "none"), "lineType": ("solid", "dashed", "dotted"),
+                 "symbol": ("circle", "emptyCircle", "rect", "diamond", "triangle")}
+        for key, raw in value.items():
+            if not isinstance(raw, dict) or not re.fullmatch(
+                r"(?:ledger|account):[1-9][0-9]*(?:,[1-9][0-9]*)*|"
+                r"(?:indicator|account_type|ledger_type|currency|institution|investable):.*", key, re.S
+            ):
+                continue
+            style = {k: raw[k] for k, choices in enums.items() if raw.get(k) in choices}
+            for k, low, high in (("symbolSize", 2, 12), ("lineWidth", 1, 5)):
+                n = raw.get(k)
+                if type(n) in (int, float) and low <= n <= high and int(n) == n:
+                    style[k] = int(n)
+            for k in ("smooth", "showLabel"):
+                if isinstance(raw.get(k), bool):
+                    style[k] = raw[k]
+            if isinstance(raw.get("color"), str) and re.fullmatch(r"#[a-fA-F0-9]{6}", raw["color"]):
+                style["color"] = raw["color"]
+            if style:
+                result[key] = style
+        return result
 
 
 class Workspace(Strict):

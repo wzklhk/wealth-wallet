@@ -1,4 +1,4 @@
-import { normalizeChartWorkspace, type ChartWorkspace } from './analytics-charts'
+import { copyChart, normalizeChartWorkspace, type ChartWorkspace } from './analytics-charts'
 import { resolveTimeRange, analyticsPeriods, dateRangeError, historyGranularities, isCalendarDate, isRecentRange, recentDates, type AnalyticsQuery } from './analytics-query'
 
 export const templateNameLimit = 80
@@ -17,7 +17,7 @@ export interface AnalyticsTemplate {
 export function copyAnalyticsSetup(query: AnalyticsQuery, workspace: ChartWorkspace) {
   return {
     query: { ...query, ledgerIds: [...query.ledgerIds], recent: query.recent && { ...query.recent } },
-    workspace: { ...workspace, charts: workspace.charts.map(chart => ({ ...chart, indicators: [...chart.indicators] })) },
+    workspace: { ...workspace, charts: workspace.charts.map(chart => copyChart(chart)) },
   }
 }
 

@@ -6,7 +6,8 @@
 - 账本成员分 OWNER、EDITOR、VIEWER，权限详见架构文档。未登录 401，权限不足或缺少写入头 403，不可见或不存在 404，冲突 409，体积超限 413，参数校验 422，限流 429。错误码为 HTTP 状态码，detail 是消息或含 loc、msg、type 的数组。校验器原文可能存在差异。
 - 账本、账户、快照、流水通常创建返回 201，更新及查询 200，删除 204。批量快照预览及提交返回 200。使用 offset 从 0 开始，limit 通常默认 100，账户默认 500，常规分页上限 500，用户列表上限 200。快照按日期和 ID 倒序，paginate_by_date=true 按日期分页。账户按账本、排序值、ID，账本按成员排序值、名称、ID。
 - 日期 YYYY-MM-DD，审计时间按 UTC 无时区后缀的 ISO 日期时间。金额和汇率建议总用十进制字符串传输。库内整数最小货币单位，超出精度拒绝，折算按目标币种半偶舍入。汇率按最短路径、日期优先再按币种代码。明细保留缺失、实录和沿用状态。
-- GET 和 PUT /analysis-templates 使用当前用户和 `{revision,items}`，冲突返回 409。GET /exports/xlsx 和 POST /imports 接受 [scope](EXCEL_SCHEMA.md)。
+- 请求分类历史时（include_allocation_history=true），/analytics 和 /dashboard 附加 allocation_accounts。该数组将授权范围内各历史期出现过的账户去重为 {id, name}，以便识别期末已归档的系列。账本沿用 history[].ledgers。分类汇总与金额不变。
+- GET 和 PUT /analysis-templates 使用当前用户和 `{revision,items}`，冲突返回 409。版本 1 的每张图可以带 [seriesStyles](FINANCIAL_ANALYSIS.md)。GET /exports/xlsx 和 POST /imports 接受 [scope](EXCEL_SCHEMA.md)。
 - GET /dashboard 和 /analytics 使用 start、day、granularity 和可重复 ledger_id 等参数，/analytics/balance-sheet 返回时点评估。GET /exports/xlsx 及 multipart POST /imports 用于跨模式交换。preview 默认为 true，saved 和 errors 表示实际导入结果。GET /exports/json 用于读取。
 - 先分别运行两种服务模式的 test，再构建一次服务前端，运行 `node scripts/contract-test.mjs`。测试使用临时 SQLite、回环端口 18886/18887 和随机密码，需两端依赖。覆盖方法与路径集合、会话、错误、CRUD、余额、报表、双向切换和端口释放。可传入空测试目录进行额外工作簿交换，勿传入个人数据目录。
 

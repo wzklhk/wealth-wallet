@@ -282,6 +282,8 @@ def import_entries(db, user, rows, *, preview: bool, ledger_id: int | None = Non
                     if "accountId" in query:
                         query["accountId"] = lookup(accounts, {"account_key": query["accountId"]}, "account_key")
                     data["query"] = query
+                    if isinstance(data.get("workspace"), dict) and isinstance(data["workspace"].get("charts"), list):
+                        templates.map_styles(data, ledgers.get, accounts.get)
                     existing = data in stored["items"]
                     if not existing:
                         body = templates.Collection(revision=stored["revision"], items=[*stored["items"], data])

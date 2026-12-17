@@ -6,7 +6,9 @@ export function workspaces() {
       period,...(i ? {start:'2025-01-01',day:'2025-04-05'} : {recent:{count:12,unit:'months'}})},
     workspace:{layout:3,charts:[
       {id:3,type:'bar',title:'净值',metric:'balance',showLegend:false,dimension:'ledger',indicators:['net_worth']},
-      {id:1,type:'line',title:'收入',metric:'cash',showLegend:true,dimension:'account',indicators:['recorded_income']},
+      {id:1,type:'line',title:'收入',metric:'cash',showLegend:true,dimension:'account',indicators:['recorded_income'],
+        seriesStyles:{'indicator:recorded_income':{symbolMode:'auto',symbol:'diamond',symbolSize:8,color:'#10B981',
+          lineWidth:3,lineType:'dashed',smooth:true,showLabel:true},'ledger:1':{symbolMode:'none'},'account:1':{lineWidth:5}}},
     ]},
   }))
 }

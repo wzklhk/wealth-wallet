@@ -337,6 +337,7 @@ export function calculateReport(data, query, code, { since, end }, sheet = false
     a.record_date.localeCompare(b.record_date),
   )
   let index = 0
+  const allocationAccounts = new Map()
   const history = periods(since, end, query.granularity).map(([, date]) => {
     const point = date === end ? report : valuation(data, date, code, advance(date), fallback)
     const rows = []
@@ -349,7 +350,10 @@ export function calculateReport(data, query, code, { since, end }, sheet = false
       recorded_expense,
       ledgers: point.ledgers.map((l) => ({ id: l.id, name: l.name, ...historical(l, date) })),
     }
-    if (query.include_allocation_history) result.allocations = allocations(point, true)
+    if (query.include_allocation_history) {
+      result.allocations = allocations(point, true)
+      for (const row of point.accounts) allocationAccounts.set(row.id, row.name)
+    }
     return result
   })
   return {
@@ -357,6 +361,9 @@ export function calculateReport(data, query, code, { since, end }, sheet = false
     ...finance(data, monthStart(end), end, code),
     history,
     history_granularity: query.granularity,
+    ...(query.include_allocation_history && {
+      allocation_accounts: Array.from(allocationAccounts, ([id, name]) => ({ id, name })),
+    }),
     allocations: allocations(report),
     change_from: baseline,
     net_worth_change: change ? show(change, code) : null,

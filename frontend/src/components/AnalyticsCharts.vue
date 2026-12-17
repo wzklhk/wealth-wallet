@@ -3,15 +3,17 @@ import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChartNoAxesCombined, Plus } from 'lucide-vue-next'
 import {
-  allocationDimensions, availableIndicators, availableMetrics, chartTypes, indicatorLabels,
+  copyChart, allocationDimensions, availableIndicators, availableMetrics, chartTypes, indicatorLabels,
   type ChartSettings, type SavedChart,
 } from '../analytics-charts'
 import type { GridColumns } from '../grid-layout'
 import type { Report } from '../types'
+import SeriesStyles from './SeriesStyles.vue'
 import AnalyticsChart from './AnalyticsChart.vue'
 import GridLayoutPicker from './GridLayoutPicker.vue'
 
-defineProps<{ report?: Report; loading: boolean }>()
+defineEmits<{ prepare: [metric: 'ledgers' | 'assets'] }>()
+defineProps<{ report?: Report; loading: boolean; pending: boolean }>()
 const charts = defineModel<SavedChart[]>('charts', { required: true })
 const layout = defineModel<GridColumns>('layout', { required: true })
 const { t } = useI18n()
@@ -29,7 +31,7 @@ const missingIndicators = computed(() => indicators.value.length > 0 && draft.va
 
 function edit(chart?: SavedChart) {
   editingId.value = chart?.id
-  draft.value = chart ? { ...chart, indicators: [...chart.indicators] } : newChart()
+  draft.value = chart ? copyChart(chart) : newChart()
   open.value = true
 }
 
@@ -45,7 +47,7 @@ function selectDefaultIndicators() {
 
 function save() {
   if (missingIndicators.value) return
-  const settings = { ...draft.value, title: draft.value.title.trim() }
+  const settings = { ...copyChart(draft.value), title: draft.value.title.trim() }
   const id = editingId.value
   if (id === undefined) {
     const nextId = charts.value.reduce((last, chart) => Math.max(last, chart.id), 0) + 1
@@ -73,7 +75,7 @@ function move(index: number, offset: number) {
 </script>
 
 <template>
-  <section class="analytics-charts" aria-labelledby="analytics-charts-title">
+  <section :inert="pending" class="analytics-charts" aria-labelledby="analytics-charts-title">
     <header class="analytics-charts-heading">
       <div class="workspace-actions">
         <h2 id="analytics-charts-title">{{ t('analytics.customCharts') }}</h2>
@@ -95,8 +97,9 @@ function move(index: number, offset: number) {
   </section>
 
   <el-dialog v-model="open" :title="t(editingId === undefined ? 'analytics.addChart' : 'analytics.editChart')"
-    width="min(520px, 94vw)">
-    <form class="data-form" @submit.prevent="save">
+    width="min(540px, 94vw)" class="analytics-editor" destroy-on-close
+    :style="{ marginTop: '4dvh', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }">
+    <form id="analytics-chart-form" class="data-form" @submit.prevent="save">
       <label>{{ t('analytics.chartTitle') }}
         <input v-model="draft.title" maxlength="80" :placeholder="t(`analytics.${draft.metric}`)" />
       </label>
@@ -125,15 +128,21 @@ function move(index: number, offset: number) {
       <label v-if="draft.type !== 'treemap'" class="check-label">
         <input v-model="draft.showLegend" type="checkbox" />{{ t('analytics.showLegend') }}
       </label>
+      <SeriesStyles v-if="open && ['line', 'area', 'share'].includes(draft.type)" v-model="draft"
+        :report="report" :loading="loading" @prepare="$emit('prepare', $event)" />
+    </form>
+    <template #footer>
       <div class="chart-dialog-actions">
         <button type="button" class="button secondary" @click="open = false">{{ t('common.cancel') }}</button>
-        <button type="submit" class="button primary" :disabled="missingIndicators">{{ t(editingId === undefined ? 'analytics.addChart' : 'common.save') }}</button>
+        <button type="submit" form="analytics-chart-form" class="button primary" :disabled="missingIndicators">{{ t(editingId === undefined ? 'analytics.addChart' : 'common.save') }}</button>
       </div>
-    </form>
+    </template>
   </el-dialog>
 </template>
 
 <style scoped>
+:global(.analytics-editor .el-dialog__body) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+:global(.analytics-editor .el-dialog__footer) { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .analytics-charts { margin-bottom: 16px; }
 .analytics-charts-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }

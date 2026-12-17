@@ -511,6 +511,10 @@ def test_snapshot_batch_rollback_history_preview_and_archive(admin):
     call(admin, "POST", f"/accounts/{cash}/archive", json={"confirm_nonzero": True})
     assert call(admin, "GET", "/dashboard", params={"day": prev}).json()["net_worth"] == "80.05"
     assert call(admin, "GET", "/dashboard", params={"day": current}).json()["net_worth"] == "-20.00"
+    history = call(admin, "GET", "/analytics", params={"start": prev, "day": current, "granularity": "day",
+                                                      "include_allocation_history": True}).json()
+    assert {"id": cash, "name": "Checking"} in history["allocation_accounts"]
+    assert all(row["id"] != cash for row in history["accounts"])
     missing = call(admin, "GET", "/dashboard", params={"day": prev - timedelta(days=1)}).json()
     assert missing["complete"] and not missing["issues"]
     assert missing["net_worth"] == missing["assets"] == missing["liabilities"] == "0.00"
@@ -1285,10 +1289,18 @@ def test_private_workspaces_and_restore(admin):
         "created_at": stamp, "updated_at": stamp,
         "query": {"period": "recent", "recent": {"count": 12, "unit": "months"}, "granularity": "week",
                   "ledgerIds": [owner], "accountId": key, "ledgerType": "", "accountType": "", "currency": "CNY"},
-        "workspace": {"layout": 2, "charts": []},
+        "workspace": {"layout": 2, "charts": [{
+            "id": 1, "title": "账户", "type": "area", "metric": "assets", "dimension": "account",
+            "indicators": [], "showLegend": True, "seriesStyles": {f"account:{key}": {"symbol": "diamond"}},
+        }]},
     }
     payload = {"revision": 0, "items": [item]}
+    style = item["workspace"]["charts"][0]["seriesStyles"][f"account:{key}"]
+    style.update(color="invalid", symbolSize=19, lineWidth=True, smooth=1)
     call(admin, "PUT", path, json=payload)
+    for field in ("color", "symbolSize", "lineWidth", "smooth"):
+        del style[field]
+    assert call(admin, "GET", path).json()["items"] == [item]
     call(admin, "PUT", path, json=payload, status=409)
     backup = call(admin, "GET", "/exports/xlsx?scope=templates").content
     call(admin, "PUT", path, json={"revision": 1, "items": []})

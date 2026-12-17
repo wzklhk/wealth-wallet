@@ -69,6 +69,7 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
     history_rates = Rates.timeline(db, [period_end for _, period_end in periods[:-1]])
     cash_flows = cash_flow_history(db, ids, periods, code, **finance_options)
     history = []
+    allocation_accounts = {}
     for (_, period_end), (income, expense) in zip(periods, cash_flows, strict=True):
         snapshot = report if period_end == end else valuation(
             db, ledgers, period_end, code, rates=next(history_rates), fallback_rates=report_rates, **filters,
@@ -83,7 +84,10 @@ def dashboard(db: DB, user: Viewer, ledger_id: Annotated[list[int] | None, Query
         }
         if include_allocation_history:
             point["allocations"] = asset_allocations(snapshot, include_shares=True)
+            allocation_accounts.update((row["id"], row["name"]) for row in snapshot["accounts"])
         history.append(point)
+    if include_allocation_history:
+        report["allocation_accounts"] = [{"id": key, "name": name} for key, name in allocation_accounts.items()]
     current_finance = finance_totals(db, ids, end.replace(day=1), end, code, **finance_options)
     with localcontext(CALC):
         current, before = report["net_worth"], previous["net_worth"]

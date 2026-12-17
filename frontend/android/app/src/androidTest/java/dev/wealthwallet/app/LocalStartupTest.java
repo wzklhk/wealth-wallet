@@ -32,6 +32,19 @@ public class LocalStartupTest {
                     waitFor(activity, "location.hash='#/analytics'");
                     waitFor(activity, "document.querySelector('.template-actions button[title]:enabled')");
                     if (i == 0) {
+                        waitFor(activity,"(document.querySelector('.workspace-actions .primary').click(),true)");
+                        waitFor(activity,"document.querySelector('.styles summary')");
+                        waitFor(activity,"(document.querySelector('.styles summary').click(),true)");
+                        waitFor(activity,"document.querySelector('.styles .el-collapse-item__header')");
+                        waitFor(activity,"(document.querySelector('.styles .el-collapse-item__header').click(),true)");
+                        waitFor(activity,"document.querySelector('.fields .check-label input')");
+                        waitFor(activity,"(()=>{const el=document.querySelector('.analytics-editor');"
+                            + "const body=el.querySelector('.el-dialog__body');body.scrollTop=body.scrollHeight;"
+                            + "return el.scrollWidth<=el.clientWidth && el.querySelector('.primary').getBoundingClientRect().bottom"
+                            + "<=innerHeight && (body.scrollHeight<=body.clientHeight || body.scrollTop>0)})()");
+                        waitFor(activity,"(document.querySelector('.fields .check-label input').click(),true)");
+                        waitFor(activity,"(document.querySelector('.analytics-editor .primary').click(),true)");
+                        waitFor(activity,"document.querySelector('.analytics-chart') && !document.querySelector('.analytics-editor')");
                         waitFor(activity,"(document.querySelector('.template-actions button[title]').click(),true)");
                         waitFor(activity,"document.querySelector('.el-dialog input[maxlength]')");
                         waitFor(activity,"(()=>{const input=document.querySelector('.el-dialog input[maxlength]');"
@@ -43,6 +56,13 @@ public class LocalStartupTest {
                     if (i == 1) {
                         waitFor(activity,"(document.querySelector('.template-item').click(),true)");
                         waitFor(activity,"document.querySelector('.analytics-heading h1')?.textContent==='WalletTest'");
+                        waitFor(activity,"document.querySelector('.analytics-chart .chart-actions button')");
+                        waitFor(activity,"(document.querySelector('.analytics-chart .chart-actions button').click(),true)");
+                        waitFor(activity,"document.querySelector('.styles summary')");
+                        waitFor(activity,"(document.querySelector('.styles summary').click(),true)");
+                        waitFor(activity,"document.querySelector('.styles .el-collapse-item__header')");
+                        waitFor(activity,"(document.querySelector('.styles .el-collapse-item__header').click(),true)");
+                        waitFor(activity,"document.querySelector('.fields .check-label input')?.checked");
                     }
                 }
             } finally {

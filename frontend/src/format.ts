@@ -24,11 +24,19 @@ export function percentage(value: string | null | undefined, locale: string, hid
   return (formatter.format as unknown as (decimal: string) => string)(format(value, 3))
 }
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+
 function formatCalendarDate(value: string | null | undefined, locale: string, options: Intl.DateTimeFormatOptions) {
   if (!value) return '—'
   // Date-only values from the API refer to calendar days, independent of the browser's time zone.
   const date = new Date(value.slice(0, 10) + 'T00:00:00Z')
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(date)
+  const key = locale + ':' + (options.day ? 'day' : options.month ? 'month' : 'year')
+  let formatter = dateFormats.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' })
+    dateFormats.set(key, formatter)
+  }
+  return formatter.format(date)
 }
 
 export function formatDate(value: string | null | undefined, locale: string, monthOnly = false) {

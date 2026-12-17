@@ -1,4 +1,4 @@
-import { templateSheet } from './templates.js'
+import { mapStyleKeys, templateSheet } from './templates.js'
 import Excel from 'exceljs'
 import { check, groupBy, iso } from './common.js'
 import * as s from './schemas.js'
@@ -104,8 +104,11 @@ export function selectModule(data,scope) {
   if (scope==='templates' && data[templateSheet]) {
     const queries=data[templateSheet].map(t=>t.query)
     const accounts=new Set(queries.map(q=>q.accountId))
+    const parents = new Set()
+    for (const item of data[templateSheet]) for (const chart of item.workspace.charts)
+      mapStyleKeys(chart.seriesStyles, key => parents.add(key), key => accounts.add(key), false)
     result.Accounts=data.Accounts.filter(a=>accounts.has(a.account_key))
-    const ledgers=new Set([...queries.flatMap(q=>q.ledgerIds),...result.Accounts.map(a=>a.ledger_key)])
+    const ledgers=new Set([...parents,...queries.flatMap(q=>q.ledgerIds),...result.Accounts.map(a=>a.ledger_key)])
     result.Ledgers=data.Ledgers.filter(l=>ledgers.has(l.ledger_key))
   }
   return result

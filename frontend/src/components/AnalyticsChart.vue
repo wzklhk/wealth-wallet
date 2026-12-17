@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowDown, ArrowUp, EyeOff, LineChart, Pencil, Trash2 } from 'lucide-vue-next'
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, TreemapSeriesOption } from 'echarts/charts'
 import type { GridComponentOption, LegendComponentOption, TooltipComponentOption } from 'echarts/components'
 import type { ComposeOption } from 'echarts/core'
-import { trendPointStyle } from '../balance-trend'
-import { positive, allocationDimensions, allocationHistory, indicatorLabels, isSnapshotChart, type ChartSettings } from '../analytics-charts'
+import { positive, allocationDimensions, chartSeries, lineOptions, isSnapshotChart, type ChartSettings } from '../analytics-charts'
 import { chartPalette } from '../chart-palette'
 import { formatDate, formatHistoryDate, money, percentage } from '../format'
 import { enumLabel } from '../i18n'
@@ -45,22 +44,8 @@ const allocation = computed(() => props.report?.allocations[dimension.value] || 
 const slices = computed(() => allocation.value.filter(item => positive(item.amount)))
 const history = computed(() => props.report?.history || [])
 const historyGranularity = computed(() => props.report?.history_granularity ?? 'month')
-const series = computed(() => {
-  const points = history.value
-  switch (metric.value) {
-    case 'assets':
-      return snapshot.value ? [] : allocationHistory(points, dimension.value, share.value)
-        .map(item => ({ ...item, name: allocationLabel(item.name) }))
-    case 'ledgers':
-      return [...new Map(points.flatMap(point => point.ledgers.map(item => [item.id, item.name] as const)))]
-        .map(([id, name]) => ({ name, values: points.map(point => point.ledgers.find(item => item.id === id)?.net_worth ?? null) }))
-    case 'balance':
-    case 'cash':
-      return props.settings.indicators.map(key => ({
-        name: t(indicatorLabels[key]), values: points.map(point => metric.value === 'balance' && !point.account_count ? null : point[key]),
-      }))
-  }
-})
+const chartWidth = ref(480)
+const series = computed(() => chartSeries(props.settings, props.report, t, allocationLabel))
 const hasData = computed(() => snapshot.value ? slices.value.length > 0
   : series.value.some(item => item.values.some(value => value !== null)))
 const incomplete = computed(() => {
@@ -74,6 +59,7 @@ const incomplete = computed(() => {
 const estimated = computed(() => !snapshot.value && metric.value !== 'cash' &&
   history.value.some(point => point.estimated))
 
+const dates = computed(() => history.value.map(point => formatHistoryDate(point.date, wallet.language, historyGranularity.value)))
 const option = computed<ChartOption>(() => {
   const { colors, surface, text, line } = palette.value
   const tooltip = {
@@ -114,25 +100,22 @@ const option = computed<ChartOption>(() => {
   }
 
   const formatAxis = new Intl.NumberFormat(wallet.language, { notation: 'compact', maximumFractionDigits: 1 })
-  const plotted: Array<BarSeriesOption | LineSeriesOption> = series.value.map(({ name, values }) => {
-    const common = {
-      name, data: values.map(value => value === null ? null : Number(value)),
-      tooltip: { valueFormatter: (_: unknown, index: number) =>
-        share.value ? shareLabel(values[index]) : amountLabel(values[index]) },
-    }
-    if (type === 'bar') return { ...common, type: 'bar', barMaxWidth: 36 }
+  const showLabels = type !== 'bar' && series.value.some(item => props.settings.seriesStyles?.[item.key]?.showLabel)
+  const plotted: Array<BarSeriesOption | LineSeriesOption> = series.value.map(item => {
+    const format = share.value ? shareLabel : amountLabel
+    if (type !== 'bar') return lineOptions(props.settings, item, colors, format,
+      props.settings.seriesStyles?.[item.key]?.symbolMode === 'auto' ? chartWidth.value : 0)
     return {
-      ...common, ...trendPointStyle, type: 'line', connectNulls: false,
-      showSymbol: type !== 'share' || values.filter(value => value !== null).length === 1,
-      areaStyle: type === 'area' || share.value ? { opacity: share.value ? 0.85 : 0.24 } : undefined,
-      stack: share.value ? 'assets' : undefined,
+      name: item.name, data: item.values.map(value => value === null ? null : Number(value)),
+      tooltip: { valueFormatter: (_: unknown, index: number) => format(item.values[index]) },
+      type: 'bar', barMaxWidth: 36,
     }
   })
   return {
     ...base, legend: { ...legend, selectedMode: !share.value }, tooltip: { ...tooltip, trigger: 'axis' },
-    grid: { left: 12, right: 12, top: 15, bottom: showLegend ? 39 : 12, containLabel: true },
+    grid: { left: 12, right: showLabels ? 36 : 12, top: showLabels ? 32 : 15, bottom: showLegend ? 39 : 12, containLabel: true },
     xAxis: {
-      type: 'category', data: history.value.map(point => formatHistoryDate(point.date, wallet.language, historyGranularity.value)),
+      type: 'category', data: dates.value,
       boundaryGap: type === 'bar',
       axisLabel: { color: text, hideOverlap: true,
         alignMinLabel: type === 'bar' ? 'center' : 'left', alignMaxLabel: type === 'bar' ? 'center' : 'right' },
@@ -166,7 +149,7 @@ const option = computed<ChartOption>(() => {
         <button type="button" class="icon-button" :aria-label="t('analytics.removeChart')" :title="t('analytics.removeChart')" @click="$emit('remove')"><Trash2 :size="16" /></button>
       </div>
     </div>
-    <Chart v-if="hasData && !wallet.hidden" :option="option" :label="`${title} · ${typeLabel}`" />
+    <Chart v-if="hasData && !wallet.hidden" :option="option" update-policy="instant" @width="chartWidth = $event" :label="`${title} · ${typeLabel}`" />
     <div v-else-if="loading && !wallet.hidden" class="chart-empty">
       <span class="spinner" aria-hidden="true"></span><p>{{ t('dashboard.loadingBalances') }}</p>
     </div>

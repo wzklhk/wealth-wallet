@@ -85,11 +85,20 @@ def export_data(format: str, db: DB, user: Viewer, scope: str = "all", ledger_id
     data = export_entries(db, user, ledgers)
     headers = {"Content-Disposition": f'attachment; filename="wealth-wallet-{date.today()}.{format}"'}
     if format == "xlsx":
+        style_ledgers, style_accounts = set(), set()
         if not ledger_id and scope in ("all", "templates"):
             items = templates.load(db, user)["items"]
             parents = {row["ledger_key"] for row in data["Ledgers"]}
             children = {row["account_key"] for row in data["Accounts"]}
+
+            def reference(key, available, used):
+                if key in available:
+                    used.add(key)
+                    return key
+
             for item in items:
+                templates.map_styles(item, lambda k: reference(f"L{k}", parents, style_ledgers),
+                                      lambda k: reference(f"A{k}", children, style_accounts), True)
                 q = item["query"]
                 q["ledgerIds"] = [f"L{key}" for key in q["ledgerIds"]]
                 if "accountId" in q:
@@ -101,9 +110,9 @@ def export_data(format: str, db: DB, user: Viewer, scope: str = "all", ledger_id
             keep = selected(scope)
             if scope == "templates":
                 queries = [item["query"] for item in data.get(templates.SHEET, [])]
-                accounts = {q.get("accountId") for q in queries}
+                accounts = style_accounts | {q.get("accountId") for q in queries}
                 data["Accounts"] = [a for a in data["Accounts"] if a["account_key"] in accounts]
-                ledgers = {key for q in queries for key in q["ledgerIds"]} | {a["ledger_key"] for a in data["Accounts"]}
+                ledgers = style_ledgers | {key for q in queries for key in q["ledgerIds"]} | {a["ledger_key"] for a in data["Accounts"]}
                 data["Ledgers"] = [row for row in data["Ledgers"] if row["ledger_key"] in ledgers]
             data = {k: v for k, v in data.items() if k in keep}
             data["scope"] = scope

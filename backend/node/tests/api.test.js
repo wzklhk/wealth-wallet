@@ -194,6 +194,9 @@ test('snapshot batches roll back, preview does not persist, history groups compl
   await a.post('/accounts/' + cash + '/archive', { confirm_nonzero: true }, 200)
   assert.equal((await a.get('/dashboard')).net_worth, '0.00')
   assert.equal((await a.get('/dashboard?day=' + date)).net_worth, '80.05')
+  const history = await a.get('/analytics?start=' + shift(today(), -2) + '&granularity=day&include_allocation_history=true')
+  assert.ok(history.allocation_accounts.some(row => row.id === cash))
+  assert.ok(!history.accounts.some(row => row.id === cash))
 })
 test('multi-hop conversion, signed debt, incomplete totals and historical allocation', async (t) => {
   const { admin: a } = await setup(t)

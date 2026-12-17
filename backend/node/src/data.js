@@ -91,7 +91,7 @@ export function dataRoutes(route) {
           const parents = new Set(data.Ledgers.map(l=>l.ledger_key))
           const children = new Set(data.Accounts.map(a=>a.account_key))
           data[templateSheet] = items.map(t=>mapTemplate(t,
-            id=>parents.has('L'+id) && 'L'+id, id=>children.has('A'+id) && 'A'+id))
+            id=>parents.has('L'+id) && 'L'+id, id=>children.has('A'+id) && 'A'+id, true))
         }
         return async () => {
           const filename = `wealth-wallet-${template ? 'template' : today()}.${format}`

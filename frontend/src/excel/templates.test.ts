@@ -1,4 +1,5 @@
 import { readFileSync,writeFileSync } from 'node:fs'
+import { collection } from '../../../shared/domain/templates.js'
 import { periods } from '../../../shared/domain/report-engine.js'
 import { formatHistoryDate } from '../format'
 import {it, expect} from 'vitest'
@@ -54,6 +55,12 @@ it('persists complete workspaces, remaps keys and preserves long text, order and
   account(existing,{name:'其他'},1)
   const merged=await openWorkbook(file,existing)
   expect(merged.templates?.[0].query).toMatchObject({ledgerIds:[2],accountId:2})
+  expect(merged.templates?.[0].workspace.charts[1].seriesStyles).toMatchObject({
+    'ledger:2': {symbolMode:'none'}, 'account:2': {lineWidth:5},
+  })
+  const daily = await session.execute('get','/analytics',undefined,
+    {params:{start:'2025-04-05',day:'2025-05-04',granularity:'day'}})
+  expect((daily.data as {history:unknown[]}).history).toHaveLength(30)
   expect(merged.templates?.[0].query).not.toHaveProperty('day')
   const next=createSession()
   next.reset(restored)
@@ -75,3 +82,15 @@ if (process.env.WALLET_CONTRACT_INPUT && process.env.WALLET_CONTRACT_OUTPUT) {
     writeFileSync(process.env.WALLET_CONTRACT_OUTPUT!,output,{flag:'wx'})
   })
 }
+
+it('exports style-only account and ledger references and leaves legacy charts untouched', async () => {
+  const data = emptyWallet()
+  ledger(data, { name: 'A' }, undefined, 'L,1')
+  account(data, { name: 'Cash' }, 1, undefined, '0002')
+  const items = workspaces().map(item => ({ ...item, query: { ...item.query, ledgerIds: [], accountId: undefined } }))
+  data.templates = collection.parse(items)
+  const file = new File([await saveWorkbook(data, 'en', 'templates')], 'styles.xlsx')
+  const restored = await openWorkbook(file, undefined, 'templates')
+  expect(restored.templates?.[0].workspace.charts).toEqual(items[0].workspace.charts)
+  expect(restored.accounts).toHaveLength(1)
+})

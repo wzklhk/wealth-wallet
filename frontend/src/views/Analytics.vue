@@ -28,6 +28,8 @@ const applied = shallowRef(snapshotAnalyticsQuery(draft.value))
 const queryValidation = computed(() => analyticsRangeError(draft.value))
 const expanded = ref(false)
 const report = shallowRef<Report>()
+const pendingWorkspace = shallowRef<ChartWorkspace>()
+const visibleWorkspace = computed(() => pendingWorkspace.value ?? workspace.value)
 const loading = ref(false)
 const error = ref('')
 const preferences = wallet.capabilities.sessionTemplates ? {
@@ -42,9 +44,17 @@ const activeTemplateName = ref('')
 const templateDialogOpen = ref(false)
 const templateName = ref('')
 const templateError = ref('')
-const hasCharts = computed(() => workspace.value.charts.length > 0)
+// Fetch dynamic groups on demand, including while adding the first chart.
+const preview = ref(false)
+const previewAllocations = ref(false)
+function prepareSeries(metric: 'ledgers' | 'assets') {
+  preview.value = true
+  if (metric === 'assets') previewAllocations.value = true
+}
+watch(applied, () => { preview.value = previewAllocations.value = false }, { flush: 'sync' })
+const hasCharts = computed(() => preview.value || workspace.value.charts.length > 0)
 const allocationHistory = computed(() =>
-  workspace.value.charts.some(chart => chart.metric === 'assets' && !isSnapshotChart(chart.type)))
+  previewAllocations.value || workspace.value.charts.some(chart => chart.metric === 'assets' && !isSnapshotChart(chart.type)))
 
 watch(storageKey, key => {
   try { workspace.value = readChartWorkspace(key ? preferences.getItem(key) : null) }
@@ -170,6 +180,7 @@ function restoreTemplate(name: string) {
     expanded.value = true
     return
   }
+  if (report.value && saved.workspace.charts.length) pendingWorkspace.value ??= workspace.value
   saveWorkspace(saved.workspace)
   activeTemplateName.value = name
   ElMessage.success(t('analytics.templateRestored'))
@@ -198,10 +209,14 @@ watch([() => route.query.ledger, () => route.query.account], () => {
   draft.value = analyticsQueryFromRoute(route.query)
   applyQuery()
 })
-watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, hasCharts, includeHistory], _, onCleanup) => {
+watch(storageKey, () => {
+  report.value = pendingWorkspace.value = undefined
+  preview.value = previewAllocations.value = false
+}, { flush: 'sync' })
+watch([applied, hasCharts, allocationHistory, defaultCurrency, storageKey], async ([query, hasCharts, includeHistory], _, onCleanup) => {
   error.value = ''
   if (!hasCharts) {
-    report.value = undefined
+    report.value = pendingWorkspace.value = undefined
     loading.value = false
     return
   }
@@ -220,7 +235,10 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
       error.value = errorMessage(err)
     }
   } finally {
-    if (!controller.signal.aborted) loading.value = false
+    if (!controller.signal.aborted) {
+      pendingWorkspace.value = undefined
+      loading.value = false
+    }
   }
 }, { immediate: true })
 </script>
@@ -256,7 +274,8 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
         :report-currency="report?.currency" @apply="applyQuery" />
 
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-      <AnalyticsCharts :charts="workspace.charts" :layout="workspace.layout" :report="report" :loading="loading"
+      <p v-if="loading" class="query-loading" role="status">{{ t('dashboard.loadingBalances') }}</p>
+      <AnalyticsCharts :pending="!!pendingWorkspace" @prepare="prepareSeries" :charts="visibleWorkspace.charts" :layout="visibleWorkspace.layout" :report="report" :loading="loading"
         @update:charts="saveWorkspace({ ...workspace, charts: $event })"
         @update:layout="saveWorkspace({ ...workspace, layout: $event })" />
     </AnalyticsTemplateSidebar>
@@ -285,6 +304,8 @@ watch([applied, hasCharts, allocationHistory, defaultCurrency], async ([query, h
 .analytics-heading h1 { font-size: clamp(18px, 2vw, 23px); letter-spacing: -.02em; }
 .template-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .template-picker { width: min(176px, 100%); }
+.query-loading { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  z-index: 10; background: var(--el-bg-color); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; pointer-events: none; }
 .query-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 560px) {
   .template-actions { width: 100%; }

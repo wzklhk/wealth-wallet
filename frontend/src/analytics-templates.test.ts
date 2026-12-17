@@ -95,3 +95,12 @@ describe('analytics query dates', () => {
     expect(isRecentRange({ count: 61, unit: 'months' })).toBe(false)
   })
 })
+
+it('isolates nested styles when cancelling edits and restoring a saved workspace', () => {
+  const saved = copyAnalyticsSetup(query, workspace)
+  saved.workspace.charts[0].seriesStyles = { 'account:8': { color: '#123456' } }
+  const draft = copyAnalyticsSetup(saved.query, saved.workspace)
+  draft.workspace.charts[0].seriesStyles!['account:8'].color = '#000000'
+  const loaded = readAnalyticsTemplates(JSON.stringify([{ name: 'Styled', ...saved }]))
+  expect(loaded[0].workspace.charts[0].seriesStyles).toEqual({ 'account:8': { color: '#123456' } })
+})

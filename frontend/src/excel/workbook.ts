@@ -104,7 +104,7 @@ export async function saveWorkbook(data: WalletData, language: Language, scope='
   const ledgers = new Map(data.ledgers.map(l => [l.id, l.ledger_key]))
   const accounts = new Map(data.accounts.map(a => [a.id, a.account_key]))
   const buffer = await workbook(selectModule({
-    [templateSheet]: (['templates','all'].includes(scope) ? data.templates ?? [] : []).map(t=>mapTemplate(t,(id:number)=>ledgers.get(id),(id:number)=>accounts.get(id))),
+    [templateSheet]: (['templates','all'].includes(scope) ? data.templates ?? [] : []).map(t=>mapTemplate(t,(id:number)=>ledgers.get(id),(id:number)=>accounts.get(id),true)),
     Ledgers: data.ledgers,
     Accounts: data.accounts.map(a => ({ ...a, ledger_key: ledgers.get(a.ledger_id) })),
     [snapshots]: data.snapshots.map(r => ({ ...money(r), account_key: accounts.get(r.account_id) }))

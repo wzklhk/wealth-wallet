@@ -21,3 +21,9 @@ query.ledgerIds 和 accountId 在文件内为 ledger_key 和 account_key，导�
 GET /api/exports/xlsx 的 query 和 POST /api/imports 的表单均支持 scope。all 默认全量，catalog 为账本账户，snapshots 为余额，records 为流水，rates 为汇率，templates 为分析模板。资产关联模块带定义表。模板单独导出只带引用所需的定义。指定部分 ledger_id 时排除个人模板。导入完整文件时选择模块仍会处理其定义表。
 
 服务端沿用既有事务合并，按可访问账本名和类型、账户名及文件键识别，拒绝歧义和无写权限的目标。模板同名或同 ID 不同内容视为冲突。预览及任一错误回滚全部写入。离线设置默认追加，重复快照、汇率或冲突模板会中止，逐笔流水可重复追加。选择覆盖并确认会替换整个离线钱包。服务器不提供全库覆盖导入。上传限 5 MB，解压 25 MB，单表 5000 行，建议大库分模块或分账本处理。
+
+## 财务分析图表样式
+
+FinancialAnalysisTemplates 沿用原分片 JSON 和 schema_version 1，无新增列或工作表。图表的可选 seriesStyles 见[财务分析](FINANCIAL_ANALYSIS.md)。Node、Python、Standalone 与 Android 本地模式采用同一编码。无样式的旧工作簿仍按默认样式打开。
+
+工作簿内，账本和账户样式键的冒号后使用工作簿引用字符串组成的 JSON 数组，如 `account:["0007"]`，避免前导零或标点丢失。仅导出模板时也带出样式引用的账户和所属账本定义。导入时将数组映射为目标库 ID 并排序。已删除或无权导出的成员无法映射时略过对应样式，避免错误关联。查询条件引用缺失仍按原规则报错。其他样式键原样保留。跨端交换应先更新各端，旧程序的严格校验可能拒绝新增字段。
