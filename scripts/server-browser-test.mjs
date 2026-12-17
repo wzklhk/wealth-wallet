@@ -44,6 +44,7 @@ for (const backend of ['python','node']) {
   await page.fill('.el-dialog input[required][maxlength]','Edited')
   await page.click('.el-dialog .form-submit')
   await page.waitForSelector('.ledger-card:has-text("Edited")')
+  await checkTransferSettings(page)
   await page.click('a.nav-item[href="/"]')
   await page.waitForSelector('.chart-grid canvas')
   await page.click('.query-toggle')
@@ -65,6 +66,28 @@ for (const backend of ['python','node']) {
  finally {await page.close(); if(proc.connected)proc.disconnect();await done}
 }
 }finally{await browser.close()}
+
+async function checkTransferSettings(page) {
+  await page.click('a.nav-item[href="/settings"]')
+  await page.getByRole('button', { name: '导入导出', exact: true }).click()
+  const grid = page.locator('.server-transfer')
+  await grid.waitFor()
+  const controls = grid.locator('.el-select__wrapper')
+  const boxes = await controls.evaluateAll(nodes => nodes.map(node => {
+    const { y, height, width } = node.getBoundingClientRect()
+    return { y, height, width }
+  }))
+  assert.equal(boxes.length, 4)
+  assert.deepEqual(boxes.slice(0, 2), boxes.slice(2))
+  await controls.nth(2).click()
+  await page.locator('.el-select-dropdown__item:visible').getByText('分析模板', { exact: true }).click()
+  assert.equal(await grid.getByText('JSON', { exact: true }).count(), 0)
+  assert.equal(await controls.count(), 3)
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 360, height: 640 })
+  assert.ok(await grid.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.setViewportSize(viewport)
+}
 
 async function checkCharts(page) {
   const click = selector => page.locator(selector).first().click()

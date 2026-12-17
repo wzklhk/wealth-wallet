@@ -56,6 +56,7 @@ const mapping = ref('{}')
 const importLedgerId = ref<number>()
 const writableLedgers = computed(() => wallet.ledgers.filter(row => row.role !== 'VIEWER'))
 const result = ref<ImportResult>()
+const dataScopes = ['all', 'catalog', 'rates', 'snapshots', 'records', 'templates'] as const
 const scope = ref('all')
 const importScope = ref('all')
 const replace = ref(false)
@@ -190,9 +191,20 @@ function exportFile(format: string) {
     <div v-if="rateOffset || rates.length === rateLimit" class="pagination panel-form"><button class="button secondary compact" :disabled="!rateOffset" @click="rateOffset -= rateLimit">{{ t('common.previous') }}</button><button class="button secondary compact" :disabled="rates.length < rateLimit" @click="rateOffset += rateLimit">{{ t('common.next') }}</button></div>
   </article>
 
-  <div v-else-if="tab === 'data'" class="settings-grid">
+  <div v-else-if="tab === 'data'" class="settings-grid" :class="{ 'server-transfer': !wallet.capabilities.files }">
     <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.importData') }}</h2><p>{{ t(wallet.capabilities.files ? 'modules.offline' : 'settings.importDescription') }}</p></div></div>
     <div class="data-form panel-form">
+      <label>{{ t('settings.scope') }}
+        <el-select v-model="importScope" :disabled="busy" fit-input-width :aria-label="t('settings.scope')">
+          <el-option v-for="key in dataScopes" :key="key" :value="key" :label="t('modules.' + key)" />
+        </el-select>
+      </label>
+      <label class="check-label" v-if="wallet.capabilities.files && importScope==='all'"><input v-model="replace" type="checkbox" />{{ t('modules.replace') }}</label>
+      <label v-if="!wallet.capabilities.files">{{ t('settings.snapshotImportLedger') }}
+        <el-select v-model="importLedgerId" :disabled="busy" clearable fit-input-width :aria-label="t('settings.snapshotImportLedger')" :placeholder="t('settings.chooseSnapshotLedger')">
+          <el-option v-for="row in writableLedgers" :key="row.id" :label="row.name" :value="row.id" />
+        </el-select>
+      </label>
       <div class="import-file" role="group" aria-labelledby="import-file-label">
         <span id="import-file-label" class="import-file-label">{{ t('settings.file') }}</span>
         <input ref="fileInput" type="file" :accept="wallet.capabilities.files ? '.xlsx' : '.xlsx,.csv'" :disabled="busy" hidden @change="selectFile" />
@@ -203,13 +215,6 @@ function exportFile(format: string) {
           <span id="import-file-name" class="import-file-name muted" role="status" :title="file?.name">{{ file?.name ?? t('settings.noFileSelected') }}</span>
         </div>
       </div>
-      <label>{{ t('settings.scope') }}<select v-model="importScope"><option v-for="key in ['all','catalog','rates','snapshots','records','templates']" :key="key" :value="key">{{ t('modules.'+key) }}</option></select></label>
-      <label v-if="wallet.capabilities.files && importScope==='all'"><input v-model="replace" type="checkbox" />{{ t('modules.replace') }}</label>
-      <label v-if="!wallet.capabilities.files">{{ t('settings.snapshotImportLedger') }}
-        <el-select v-model="importLedgerId" :disabled="busy" clearable fit-input-width :aria-label="t('settings.snapshotImportLedger')" :placeholder="t('settings.chooseSnapshotLedger')">
-          <el-option v-for="row in writableLedgers" :key="row.id" :label="row.name" :value="row.id" />
-        </el-select>
-      </label>
       <button class="button secondary form-submit" :disabled="busy" @click="downloadTemplate"><Download :size="16" />{{ t('settings.downloadTemplate') }}</button>
       <el-collapse v-if="!wallet.capabilities.files">
         <el-collapse-item name="field-mapping" :title="t('settings.fieldMapping')">
@@ -221,8 +226,17 @@ function exportFile(format: string) {
       <ul v-if="result.errors.length" class="danger"><li v-for="(item,index) in result.errors" :key="index">{{ t(item.column ? 'settings.importCell' : 'settings.importRow', { ...item, sheet: importSheetLabel(item.sheet), message: translateImportError(item.message) }) }}</li></ul></div>
     </div></article>
     <article class="panel"><div class="panel-heading"><div><h2>{{ t('settings.exportLedgers') }}</h2><p>{{ t(wallet.capabilities.files ? 'modules.plain' : 'settings.exportDescription') }}</p></div></div><div class="data-form panel-form">
-      <label>{{ t('settings.scope') }}<select v-model="scope"><option v-for="key in ['all','catalog','rates','snapshots','records','templates']" :key="key" :value="key">{{ t('modules.'+key) }}</option></select></label>
-      <el-select v-if="!wallet.capabilities.files && scope==='all'" v-model="exportIds" multiple collapse-tags fit-input-width :placeholder="t('settings.allAccessibleLedgers')" :aria-label="t('settings.exportLedgers')"><el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" /></el-select>
+      <label>{{ t('settings.scope') }}
+        <el-select v-model="scope" :disabled="busy" fit-input-width :aria-label="t('settings.scope')">
+          <el-option v-for="key in dataScopes" :key="key" :value="key" :label="t('modules.' + key)" />
+        </el-select>
+      </label>
+      <label v-if="!wallet.capabilities.files && scope === 'all'">{{ t('common.ledgers') }}
+        <el-select v-model="exportIds" multiple collapse-tags fit-input-width :disabled="busy"
+          :placeholder="t('settings.allAccessibleLedgers')" :aria-label="t('settings.exportLedgers')">
+          <el-option v-for="row in wallet.ledgers" :key="row.id" :label="row.name" :value="row.id" />
+        </el-select>
+      </label>
       <div class="inline-actions"><button class="button secondary" :disabled="busy" @click="exportFile('xlsx')"><Download :size="16" />Excel</button><button v-if="!wallet.capabilities.files && scope==='all'" class="button secondary" :disabled="busy" @click="exportFile('json')"><Download :size="16" />JSON</button></div>
     </div></article>
   </div>
@@ -282,4 +296,15 @@ function exportFile(format: string) {
 
 <style scoped>
 .account-tabs { margin-bottom: 14px; }
+@media (min-width: 761px) {
+  .server-transfer > .panel {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    align-self: stretch;
+  }
+  .server-transfer .panel-form { align-content: start; }
+}
+.server-transfer .inline-actions { flex-wrap: wrap; }
 </style>
