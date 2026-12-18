@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { config } from '../src/config.js'
+import { config, initialPassword } from '../src/config.js'
 import { database, sqliteFile, transaction } from '../src/db.js'
 import { migrate } from '../src/migrate.js'
 import { initialize } from '../src/auth.js'
@@ -103,6 +103,14 @@ test('migrations preserve legacy debt, currency, ownership and foreign keys', as
     await db('alembic_version').update({ version_num: '9999' })
     await assert.rejects(migrate(db), /Unsupported/)
   })
+})
+test('temporary settings never persist generated passwords', async (t) => {
+  const env = { ...environment(t), WEALTH_WALLET_ENV_READONLY: '1' }
+  writeFileSync(env.WEALTH_WALLET_ENV_FILE, 'APP_NAME=Test\n')
+  await assert.rejects(initialPassword(config(env), 'ADMIN_PASSWORD'), /Set ADMIN_PASSWORD/)
+  env.ADMIN_PASSWORD = 'temporary-test'
+  assert.equal(await initialPassword(config(env), 'ADMIN_PASSWORD'), env.ADMIN_PASSWORD)
+  assert.equal(readFileSync(env.WEALTH_WALLET_ENV_FILE, 'utf8'), 'APP_NAME=Test\n')
 })
 test('first start creates credentials once and refuses to replace missing secrets', async (t) => {
   const env = environment(t, true)

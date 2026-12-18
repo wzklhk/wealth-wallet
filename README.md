@@ -12,7 +12,23 @@
 
 在 [Google Colab](colab/README.md) 选择 CPU，审查代码后按顺序执行或 Run All。默认使用 Python 和临时加密库，按提示输入并另存密钥和初始密码。需要持久化时先在第 2 节开启 Drive。登录后可直接在 Notebook 查询模板、查看趋势和交换 Excel。结束时执行 `wallet.stop()` 并确认备份成功。异常断开可能丢失未备份的更改。
 
-在项目根目录修改 `.env`。首次安装可参考 [.env.example](.env.example)，升级时只合并需要的键，保留已有数据库地址和密码。Windows 运行 `.\run.ps1`，Linux 或 macOS 运行 `bash run.sh`。无需额外的模式参数。
+在项目根目录配置 `.env`。首次安装可参考 [.env.example](.env.example)，升级时只合并需要的键，保留已有数据库地址和密码。Windows 运行 `.\run.ps1`，Linux 或 macOS 运行 `bash run.sh`。
+
+临时切换模式时，直接追加 `KEY=VALUE`。参数可放在子命令前后，省略子命令时使用默认流程。
+
+```powershell
+.\run.ps1 APP_MODE=standalone
+.\run.ps1 build APP_MODE=standalone STANDALONE_STORAGE=indexeddb
+.\run.ps1 APP_MODE=server BACKEND_TYPE=node dev
+```
+
+```bash
+bash run.sh APP_MODE=standalone
+bash run.sh build APP_MODE=android ANDROID_BUILD_TYPE=debug
+bash run.sh APP_MODE=server BACKEND_TYPE=python dev
+```
+
+优先级从高到低为命令行、当前环境、`.env`、程序默认值。命令行覆盖仅对这次运行及其子进程生效，不写回 `.env`。已生成的构建产物会保留本次构建选项。首次启动空库需要生成密码时，请先按原方式无覆盖启动，或通过环境变量预设所需密码。详见[临时配置](docs/DEPLOYMENT.md#临时配置)。
 
 | 示例 | APP_MODE | BACKEND_TYPE | 使用方法 |
 | --- | --- | --- | --- |

@@ -42,6 +42,8 @@ def lock_env_file(path: Path) -> Iterator[None]:
 def initial_password(name: str, *, check_new: Callable[[], None] | None = None) -> str:
     if password := configured_password(name):
         return password
+    if os.getenv("WEALTH_WALLET_ENV_READONLY") == "1":
+        raise CredentialSetupError(f"Set {name} before starting. Temporary overrides do not write to .env.")
     path = config.ENV_FILE
     try:
         with lock_env_file(path):

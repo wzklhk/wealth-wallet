@@ -10,9 +10,31 @@ GitHub Pages 只提供静态页面，工作簿由浏览器在本地处理。需�
 
 在根目录准备 .env，执行 `.\run.ps1` 或 `bash run.sh`。从源码运行需要 Node.js 22.13+ 和 npm，推荐 Node 24。Python 服务另需 Python 3.11+ 和 venv。首次安装需要能获取依赖的网络及受支持的驱动二进制包。启动前检查端口，数据库和备份相对路径以仓库为基准。系统环境同名变量优先。切换配置后重启，修改离线存储后重建。请勿在前端目录放置密码。纯前端安装及复制见 [STANDALONE](STANDALONE.md)。
 
+### 临时配置
+
+`run.ps1` 和 `run.sh` 都将参数转交给 `scripts/run.mjs`。同名配置按命令行、进程环境、根目录 `.env`、默认值的顺序取值。省略子命令时执行 `default`，原有的 `build`、`start`、`dev`、`test` 等命令和 `demo --language en` 等选项仍可使用。
+
+```powershell
+.\run.ps1 APP_MODE=standalone AUTO_OPEN_BROWSER=false
+.\run.ps1 build APP_MODE=standalone 'STANDALONE_OUTPUT_DIR=dist/offline wallet'
+.\run.ps1 APP_MODE=server dev BACKEND_TYPE=node FRONTEND_PORT=9108
+```
+
+```bash
+bash run.sh APP_MODE=standalone STANDALONE_STORAGE=indexeddb
+bash run.sh dev APP_MODE=server BACKEND_TYPE=python FRONTEND_PORT=9108
+```
+
+- 每个 `KEY=VALUE` 必须是一个参数，等号两边不加空格。键名使用字母、数字和下划线，首字符不能是数字。项目配置使用大写键名。
+- 同一键重复时最后一次生效。只在首个等号处分隔，值可以包含等号，带空格的参数用引号包住。空值仍需满足该配置的校验规则。
+- 覆盖值仅传给本次启动的进程及其子进程，不修改父终端或 `.env`。已生成的 HTML 和 APK 保留构建时的设置。
+- 命令行可能出现在历史记录和进程列表中。密码、密钥、含凭据的连接串请通过受保护的环境变量传入。带覆盖参数启动空库时，若需生成新凭据，后端会提示预设缺少的密码并停止，以免写入 `.env`。不带覆盖参数时保留原有首次初始化流程。
+
+### 配置项
+
 | 键 | 默认值 | 取值和作用 |
 | --- | --- | --- |
-| APP_MODE | server | server 或 standalone。显式配置优先于旧 VITE_EXCEL_MODE |
+| APP_MODE | server | server、standalone 或 android。显式配置优先于旧 VITE_EXCEL_MODE |
 | BACKEND_TYPE | python | python 或 node。旧开关为 false 且未显式设 APP_MODE 时沿用 node |
 | APP_ENV | production | production 使用构建产物，development 用 Vite。兼容 local 和启用 Secure Cookie 的 server |
 | FRONTEND_HOST / FRONTEND_PORT | 127.0.0.1 / 8888 | 主机名或 IPv4，端口 1–65535，兼容 APP_HOST / APP_PORT |

@@ -22,6 +22,19 @@ from conftest import HEADERS, PASSWORD
 API = "/api"
 
 
+def test_temporary_settings_do_not_persist_passwords(env_file, monkeypatch):
+    from app.bootstrap import CredentialSetupError, initial_password
+
+    env_file.write_bytes(b"APP_NAME=Test\n")
+    monkeypatch.setenv("WEALTH_WALLET_ENV_READONLY", "1")
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    with pytest.raises(CredentialSetupError, match="Set ADMIN_PASSWORD"):
+        initial_password("ADMIN_PASSWORD")
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    assert initial_password("ADMIN_PASSWORD") == PASSWORD
+    assert env_file.read_bytes() == b"APP_NAME=Test\n"
+
+
 def call(client, method, endpoint, *, status=200, **kwargs):
     response = client.request(method, API + endpoint, **kwargs)
     assert response.status_code == status, response.text

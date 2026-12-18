@@ -1,6 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runtime } from '../frontend/mode.mjs'
+import { parseRunArgs } from './run-args.mjs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+test('temporary overrides work on either side of a command and preserve values', () => {
+  const { command, args, overrides } = parseRunArgs([
+    'APP_MODE=server', 'build', 'APP_MODE=standalone', 'APP_NAME=My Wallet=a=b', 'API_BASE_URL=',
+  ])
+  assert.equal(command, 'build')
+  assert.deepEqual(args, [])
+  assert.deepEqual({ ...overrides }, { APP_MODE:'standalone', APP_NAME:'My Wallet=a=b', API_BASE_URL:'' })
+  assert.equal(parseRunArgs(['APP_MODE=standalone']).command, 'default')
+  assert.equal(parseRunArgs([]).command, 'default')
+  assert.equal(parseRunArgs(['dev']).command, 'dev')
+  assert.deepEqual(parseRunArgs(['demo','--language','en','APP_MODE=server']).args, ['--language','en'])
+  assert.deepEqual(parseRunArgs(['demo','--language=en']).args, ['--language=en'])
+  for (const bad of ['=value','2BAD=value','BAD-KEY=value']) {
+    assert.throws(() => parseRunArgs([bad]), /KEY=VALUE/)
+  }
+})
+
+test('launcher overrides inherited settings before mode validation without leaking values', () => {
+  const env = { ...process.env, APP_MODE:'android', ANDROID_BUILD_TYPE:'invalid', AUTO_OPEN_BROWSER:'false' }
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./run.mjs', import.meta.url)), ...args],
+    { env, encoding:'utf8' })
+  for (const args of [['APP_MODE=standalone','migrate'], ['migrate','APP_MODE=standalone']]) {
+    const result = run(...args)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /Database commands require APP_MODE=server/)
+  }
+  const invalid = run('APP_MODE=invalid-value')
+  assert.match(invalid.stderr, /APP_MODE must be/)
+  assert.doesNotMatch(invalid.stderr, /invalid-value/)
+  assert.match(run('build').stderr, /ANDROID_BUILD_TYPE must be/)
+  assert.match(run('help').stdout, /KEY=VALUE/)
+})
 
 test('legacy and explicit modes',()=>{
   assert.ok(runtime({APP_MODE:undefined,VITE_EXCEL_MODE:'true'}).local)

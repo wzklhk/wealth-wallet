@@ -6,10 +6,11 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { runtime, root } from '../frontend/mode.mjs'
+import { parseRunArgs } from './run-args.mjs'
 
 process.chdir(root)
-const [command = 'default', ...args] = process.argv.slice(2)
-const usage = 'run.ps1 / bash run.sh [default|prepare|build|start|dev|test|migrate|demo|help]'
+const usage = 'run.ps1 / bash run.sh [default|prepare|build|start|dev|test|migrate|demo|help] [KEY=VALUE ...]\n' +
+  'Overrides may precede or follow the command and apply to this run only. Example: run.ps1 APP_MODE=standalone'
 const win = process.platform === 'win32'
 const pyDir = 'backend/python'
 const nodeDir = 'backend/node'
@@ -48,7 +49,7 @@ function dependencies(dir) {
   }
   if (!existsSync(stamp) || readFileSync(stamp,'utf8') !== digest) writeFileSync(stamp, digest)
 }
-function python() {
+function python(test = false) {
   const exe = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
   const colab = process.env.APP_RUNTIME === 'colab' && !win
   if (!existsSync(exe)) {
@@ -59,7 +60,6 @@ function python() {
   if (colab && spawnSync(exe, ['-c', 'import pip']).status !== 0)
     run('python3', ['-m', 'pip', '--python', exe, 'install', 'pip'])
   const probe = 'import sys; assert sys.version_info >= (3,11); import fastapi,uvicorn,sqlalchemy,alembic,argon2,multipart,openpyxl,dotenv,babel,defusedxml,sqlcipher3,pymysql,psycopg'
-  const test = command === 'test'
   if (spawnSync(exe, ['-c', probe + (test ? ',pytest,httpx' : '')]).status !== 0)
     run(exe, ['-m', 'pip', 'install', test ? '.[test]' : '.'], pyDir)
   return exe
@@ -116,11 +116,14 @@ async function serve(cfg, py, dev) {
   } finally { await stop() }
 }
 async function main() {
+  const { command, args, overrides } = parseRunArgs(process.argv.slice(2))
   if (['help','-h','--help'].includes(command)) return console.log(usage)
   if (!['default','prepare','build','start','dev','test','migrate','demo'].includes(command) ||
       (args.length && command !== 'demo')) throw Error(usage)
   const [major,minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
+  // Both launchers start a fresh Node process. Its children inherit the same overrides.
+  Object.assign(process.env, overrides)
   const cfg = runtime(process.env, { dev: command === 'dev' })
   if (command === 'prepare') {
     dependencies('frontend')
@@ -169,7 +172,8 @@ async function main() {
   if (command === 'build') return npm('frontend','run','build')
   if (command === 'start' && !existsSync(page)) throw Error('Run build first')
   Object.assign(process.env, { BACKEND_HOST:cfg.backHost, BACKEND_PORT:String(cfg.backPort), APP_ENV:cfg.environment })
-  const py = cfg.backend === 'python' ? python() : null
+  if (Object.keys(overrides).length && command !== 'test') process.env.WEALTH_WALLET_ENV_READONLY = '1'
+  const py = cfg.backend === 'python' ? python(command === 'test') : null
   if (!py) dependencies(nodeDir)
   if (command === 'test') {
     run(process.execPath, ['--test', 'scripts/config.test.mjs'])

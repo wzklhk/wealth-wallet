@@ -16,6 +16,7 @@ export function config(env = process.env) {
   if (!['true', 'false'].includes(flag)) throw Error('SQLITE_ENCRYPTION must be true or false')
   return {
     file,
+    readOnlyEnv: env.WEALTH_WALLET_ENV_READONLY === '1',
     encrypted: flag === 'true',
     url: options.DATABASE_URL || 'sqlite:///./data/wealth_wallet.db',
     migrationUrl: options.MIGRATION_DATABASE_URL,
@@ -38,6 +39,7 @@ export function config(env = process.env) {
 export async function initialPassword(cfg, key, database) {
   const configured = cfg.secret(key)
   if (configured) return configured
+  if (cfg.readOnlyEnv) throw Error(`Set ${key} before starting. Temporary overrides do not write to .env.`)
   const release = await lockfile.lock(cfg.file, {
     realpath: false,
     lockfilePath: cfg.file + '.node-lock',

@@ -1,6 +1,6 @@
 # 双击使用离线钱包
 
-将根目录 `.env` 中的 `APP_MODE` 改为 `standalone`，设置 `STANDALONE_STORAGE=file` 或 `indexeddb`。在 Windows 运行 `.\run.ps1`，在 Linux 或 macOS 运行 `bash run.sh`。脚本输出绝对路径并退出。前端首次安装依赖需联网，构建好的文件可以离线使用。
+在 Windows 运行 `.\run.ps1 APP_MODE=standalone`，在 Linux 或 macOS 运行 `bash run.sh APP_MODE=standalone`。需要指定存储时追加 `STANDALONE_STORAGE=file` 或 `STANDALONE_STORAGE=indexeddb`。也可在根目录 `.env` 中保存这些配置，之后直接运行 `.\run.ps1` 或 `bash run.sh`。脚本输出绝对路径并退出。前端首次安装依赖需联网，构建好的文件可以离线使用。
 
 双击 `dist/standalone/index.html`。地址栏应为 `file:///…/index.html#/`。复制这个 HTML 即可移动应用，数据需另带。切换存储方式后重新构建，浏览器已打开的旧页面需重新打开。
 
