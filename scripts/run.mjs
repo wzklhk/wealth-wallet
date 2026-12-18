@@ -7,9 +7,10 @@ import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { runtime, root } from '../frontend/mode.mjs'
 import { parseRunArgs } from './run-args.mjs'
+import { clean, deliver, output } from './delivery.mjs'
 
 process.chdir(root)
-const usage = 'run.ps1 / bash run.sh [default|prepare|build|start|dev|test|migrate|demo|help] [KEY=VALUE ...]\n' +
+const usage = 'run.ps1 / bash run.sh [default|prepare|build|package|release|clean|start|dev|test|migrate|demo|help] [KEY=VALUE ...]\n' +
   'Overrides may precede or follow the command and apply to this run only. Example: run.ps1 APP_MODE=standalone'
 const win = process.platform === 'win32'
 const pyDir = 'backend/python'
@@ -78,7 +79,14 @@ function open(url) {
   child.unref()
 }
 async function serve(cfg, py, dev) {
-  const api = py ? spawn(py, ['-m', 'app.start', '--supervised'], { cwd: pyDir, stdio: ['pipe', 'inherit', 'inherit'] }) :
+  const built = resolve(output(cfg.backend), 'app')
+  const api = !dev ? spawn(py || process.execPath, py ?
+    ['-I','-S','-B',resolve(built,'server.py'),'--supervised'] :
+    ['--no-global-search-paths',resolve(built,'server.mjs')], {
+      stdio: py ? ['pipe','inherit','inherit'] : 'inherit',
+      env: {...process.env, WEALTH_WALLET_STATE_ROOT:root,
+        WEALTH_WALLET_ENV_FILE:process.env.WEALTH_WALLET_ENV_FILE || resolve(root,'.env')}
+    }) : py ? spawn(py, ['-m', 'app.start', '--supervised'], { cwd: pyDir, stdio: ['pipe', 'inherit', 'inherit'] }) :
     spawn(process.execPath, ['--experimental-strip-types', nodeDir + '/src/start.ts'], { stdio: 'inherit' })
   let web, stopping = false
   async function stop() {
@@ -120,13 +128,20 @@ async function serve(cfg, py, dev) {
 async function main() {
   const { command, args, overrides } = parseRunArgs(process.argv.slice(2))
   if (['help', '-h', '--help'].includes(command)) return console.log(usage)
-  if (!['default', 'prepare', 'build', 'start', 'dev', 'test', 'migrate', 'demo'].includes(command) ||
+  if (!['default', 'prepare', 'build', 'package', 'release', 'clean', 'start', 'dev', 'test', 'migrate', 'demo'].includes(command) ||
     (args.length && command !== 'demo')) throw Error(usage)
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
   // Both launchers start a fresh Node process. Its children inherit the same overrides.
   Object.assign(process.env, overrides)
   const cfg = runtime(process.env, { dev: command === 'dev' })
+  if (command === 'clean') return clean(cfg)
+  const pack = ['package','release'].includes(command)
+  if (command === 'release') {
+    if (cfg.android && (cfg.buildType !== 'release' || cfg.output === 'aab'))
+      throw Error('Android release requires signed release APK')
+    run(process.execPath, ['scripts/run.mjs', 'test'])
+  }
   if (command === 'prepare') {
     dependencies('frontend')
     if (!cfg.local && !cfg.android) {
@@ -136,14 +151,22 @@ async function main() {
     return
   }
   if (cfg.android) {
-    if (!['default', 'build', 'test'].includes(command)) throw Error('Use build or test in Android mode')
+    if (!pack && !['default', 'build', 'test'].includes(command)) throw Error('Use build or test in Android mode')
     if (command === 'test') { dependencies('frontend'); return npm('frontend', 'test') }
     const { buildAndroid } = await import('./android.mjs')
-    return buildAndroid(cfg, () => { dependencies('frontend'); npm('frontend', 'run', 'build') })
+    buildAndroid(cfg, () => { dependencies('frontend'); npm('frontend', 'run', 'build') })
+    if (pack) deliver(cfg,{pack})
+    return
   }
   const page = resolve(cfg.outDir, 'index.html')
   if (cfg.local) {
     if (['migrate', 'demo'].includes(command)) throw Error('Database commands require APP_MODE=server')
+    if (command === 'start') {
+      if (!existsSync(page)) throw Error('Missing index.html. Run build first')
+      console.log(page)
+      if (cfg.open) open(pathToFileURL(page).href)
+      return
+    }
     dependencies('frontend')
     if (command === 'test') return npm('frontend', 'test')
     if (command === 'dev') {
@@ -161,27 +184,41 @@ async function main() {
     if (!html.includes('<style>') || !html.includes('<script>') || /<script[^>]*\bsrc=|<link\b[^>]*href=/i.test(html))
       throw Error('Invalid standalone bundle')
     console.log('Wealth Wallet · Standalone\nBuild: Success\n' + page + '\n请直接双击 index.html 使用，无需服务器，可关闭终端。')
-    if (cfg.open) open(pathToFileURL(page).href)
+    if (pack) deliver(cfg,{pack})
+    if (!pack && cfg.open) open(pathToFileURL(page).href)
     return
   }
   const dev = command === 'dev'
   const launch = ['default', 'start', 'dev'].includes(command)
+  if (command === 'start') {
+    const app = resolve(output(cfg.backend),'app')
+    for (const file of ['build.json','dist/server/index.html',cfg.backend === 'node' ? 'server.mjs' : 'server.py'])
+      if (!existsSync(resolve(app,file))) throw Error('Missing ' + file + '. Run build first for BACKEND_TYPE=' + cfg.backend)
+  }
   if (launch) {
     await checkPort(cfg.frontHost, cfg.frontPort)
     if (dev) await checkPort(cfg.backHost, cfg.backPort)
   }
   if (command !== 'start' && !['demo', 'migrate'].includes(command)) dependencies('frontend')
-  if (command === 'build') return npm('frontend', 'run', 'build')
-  if (command === 'start' && !existsSync(page)) throw Error('Run build first')
   Object.assign(process.env, {
     BACKEND_HOST: cfg.backHost, BACKEND_PORT: String(cfg.backPort), APP_ENV: cfg.environment,
     WEALTH_WALLET_SERVE_WEB: launch && !dev ? '1' : '0'
   })
   if (Object.keys(overrides).length && command !== 'test') process.env.WEALTH_WALLET_ENV_READONLY = '1'
-  const py = cfg.backend === 'python' ? python(command === 'test') : null
-  if (!py) dependencies(nodeDir)
+  const installed = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
+  const py = cfg.backend !== 'python' ? null : command !== 'start' ? python(command === 'test') :
+    existsSync(installed) ? installed : win ? 'python' : 'python3'
+  if (!py && command !== 'start') dependencies(nodeDir)
+  if (pack || command === 'build' || command === 'default') {
+    if (py) dependencies(nodeDir) // reuse the pinned Swagger UI assets for offline FastAPI docs
+    if (!py) npm(nodeDir,'run','build')
+    deliver(cfg,{py,npm,pack})
+    if (command === 'release') run(process.execPath,['scripts/offline-test.mjs',cfg.backend])
+    if (command !== 'default') return
+  }
+  if (launch && !dev) return serve(cfg,py,false)
   if (command === 'test') {
-    run(process.execPath, ['--test', 'scripts/config.test.mjs'])
+    run(process.execPath, ['--test', 'scripts/config.test.mjs', 'scripts/delivery.test.mjs'])
     if (py) run(py, ['-m', 'pytest', '-q'], pyDir)
     else npm(nodeDir, 'test')
     return npm('frontend', 'test')
@@ -190,7 +227,6 @@ async function main() {
   if (py) run(py, ['-m', 'alembic', 'upgrade', 'head'], pyDir)
   else run(process.execPath, ['--experimental-strip-types', cli, 'migrate'])
   if (!launch) return
-  if (!dev && command !== 'start') npm('frontend', 'run', 'build')
   await serve(cfg, py, dev)
 }
 main().catch(error => { console.error('Wealth Wallet:', error.message); process.exitCode = 1 })

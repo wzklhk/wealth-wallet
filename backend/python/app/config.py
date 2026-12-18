@@ -12,7 +12,7 @@ load_dotenv(ENV_FILE, interpolate=False)
 
 
 def local_path(value: str) -> Path:
-    return (ROOT / value).resolve()
+    return (Path(os.getenv("WEALTH_WALLET_STATE_ROOT", ROOT)) / value).resolve()
 
 
 def env_flag(name: str, default: str) -> bool:

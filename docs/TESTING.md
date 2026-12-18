@@ -61,7 +61,7 @@ Colab 适配见[用例](testing/colab/test-cases.md)和[执行报告](testing/co
 
 ## 复测入口
 
-1. 在根 .env 依次设置三种模式并运行 `.\run.ps1 test`。服务前端至少执行一次 `.\run.ps1 build`。Node 类型检查用 `npm --prefix backend/node run build`。
+1. 在根 .env 依次设置三种模式并运行 `.\run.ps1 test`。契约测试前分别执行 `.\run.ps1 build APP_MODE=server BACKEND_TYPE=node` 和 `.\run.ps1 build APP_MODE=server BACKEND_TYPE=python`。Node 类型检查用 `npm --prefix backend/node run build`。
 2. 分别把两种离线配置构建到不同目录，例如 dist/standalone、dist/indexeddb。测试脚本使用独立的 Playwright 开发依赖，运行时不需要它。若尚未安装，可运行 `npm install --prefix scripts --no-save --package-lock=false playwright@1.66.0` 并用 `node scripts/node_modules/playwright/cli.js install firefox` 准备 Firefox。使用已安装的 Chrome 和 Edge。
 3. 创建一个空的测试交换目录，以下示例使用 work-exchange。脚本会在其中写入测试工作簿，不要使用真实财务数据目录。
 
@@ -81,3 +81,6 @@ node scripts/server-browser-test.mjs
 - 未逐项验证各浏览器中的全部高级图表、辅助功能、联网参考汇率、历史大库和并发压力。未用生产密钥、生产库或异构历史 SQLCipher 参数测试。
 - 旧版 Node 业务代码保留 JavaScript，入口、权限和时间规范使用 TypeScript。OpenAPI 中动态报表只约束核心字段。校验错误的文字及部分类型标签由各端校验器生成。
 - 旧版 v1 文件格式只交换五张业务表。登录权限、归档及修订历史、模板、报表和工作簿样式不随文件完整迁移。IndexedDB 为明文，请定期使用「加密保存」。
+
+
+版本包验证、网络隔离和实测范围见[离线交付验收记录](OFFLINE_REPORT.md)。

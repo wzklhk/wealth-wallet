@@ -1,5 +1,7 @@
 # 部署与运维
 
+正式包的操作见[离线部署与升级 / Offline deployment](OFFLINE.md)。以下配置表适用于源码入口。
+
 ## GitHub Pages 文件版
 
 在仓库 Settings → Pages 中选择 GitHub Actions 作为发布来源。从 Actions → Deploy standalone wallet → Run workflow 手动选择要部署的分支或标签。工作流运行配置和前端测试，构建 `STANDALONE_STORAGE=file` 版本，只发布生成的 `index.html`。普通推送不会触发部署。
@@ -54,9 +56,9 @@ bash run.sh dev APP_MODE=server BACKEND_TYPE=python FRONTEND_PORT=9108
 
 ## 独立部署
 
-`default` 构建后启动，`build` 只生成 `dist/server`，`start` 复用已有构建。Fastify 或 FastAPI 直接提供页面、静态资源和 API，只监听 `FRONTEND_HOST:FRONTEND_PORT`。原有的 `BACKEND_HOST`、`BACKEND_PORT` 和 `API_BASE_URL` 仅在 `dev` 下生效。即使设置了 `APP_ENV=development`，也需显式运行 `dev` 才会开启双端口热更新。
+`default` 构建后启动，`build` 生成含全部生产依赖的 `dist/runtime-<backend>/`，`start` 复用已有构建。Fastify 或 FastAPI 直接提供页面、静态资源和 API，只监听 `FRONTEND_HOST:FRONTEND_PORT`。原有的 `BACKEND_HOST`、`BACKEND_PORT` 和 `API_BASE_URL` 仅在 `dev` 下生效。即使设置了 `APP_ENV=development`，也需显式运行 `dev` 才会开启双端口热更新。
 
-可以单独将 dist/server 发布到静态 Web 服务，非资源路径回退到 index.html，将 /api/ 原样代理给后端并转发 Cookie。保留 X-Wealth-Request，限制上传体积，外部访问配置 HTTPS 并设 APP_ENV=server。不要公开项目根目录。部署跨主机时只允许前端代理访问后端。
+可以单独将 `dist/runtime-<backend>/app/dist/server` 发布到静态 Web 服务，非资源路径回退到 index.html，将 /api/ 原样代理给后端并转发 Cookie。保留 X-Wealth-Request，限制上传体积，外部访问配置 HTTPS 并设 APP_ENV=server。不要公开项目根目录。部署跨主机时只允许前端代理访问后端。
 
 开发人员也可独立运行后端，保留仓库中的 shared。Node 执行 `npm --prefix backend/node ci`，然后 `npm --prefix backend/node start`。Python 使用独立环境，在 backend/python 内安装 `python -m pip install ".[test]"`，执行 `python -m alembic upgrade head`，再执行 `python -m app.start`。后端直接运行时也从根目录加载配置。根脚本是日常统一入口。
 

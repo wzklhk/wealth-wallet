@@ -1,5 +1,5 @@
 import { workspaces } from './workspaces.mjs'
-import { fork, spawn } from 'node:child_process'
+import { fork, spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
@@ -10,10 +10,11 @@ import assert from 'node:assert/strict'
 import contract from '../shared/contracts/openapi.json' with {type:'json'}
 
 const dir = mkdtempSync(join(tmpdir(),'wallet-test-'))
-const exchange = process.argv[2]
+const exchange = process.argv[1] === import.meta.filename && process.argv[2]
 const secret = () => randomBytes(20).toString('hex')
 const admin = secret(), key = secret()
-const front = 'http://127.0.0.1:18887'
+export const testPort = process.argv[1] !== import.meta.filename && process.argv[2] === 'python' ? 18889 : 18887
+const front = 'http://127.0.0.1:' + testPort
 const back = 'http://127.0.0.1:18886'
 const routes = spec => Object.entries(spec.paths).flatMap(([p, ops]) =>
   Object.keys(ops).map(method => method + ' ' + p.replace(/\{[^}]+\}/g,'{}'))).sort()
@@ -27,13 +28,13 @@ function assertTemplates(actual, expected) {
     assert.ok(actual[i].description === item.description, 'Template description changed at index ' + i)
 }
 
-async function check(backend, encrypted, phase) {
+export async function check(backend, encrypted, phase, launch) {
   const env = {...process.env, APP_MODE:'server', BACKEND_TYPE:backend, APP_ENV:'production',DEFAULT_CURRENCY:'CNY',DEFAULT_LANGUAGE:'zh-CN',
     FRONTEND_HOST:'127.0.0.1', BACKEND_HOST:'127.0.0.1', FRONTEND_PORT:'18887', BACKEND_PORT:'18886',
     API_BASE_URL:back+'/api', ADMIN_PASSWORD:admin, SQLITE_PASSWORD:key, SQLITE_ENCRYPTION:String(encrypted),
     AUTO_OPEN_BROWSER:'false', BACKUP_DIR:dir, WEALTH_WALLET_ENV_FILE:join(dir,'.env'),
     DATABASE_URL:'sqlite:///'+join(dir,String(encrypted)+'.db').replaceAll('\\','/'), MIGRATION_DATABASE_URL:'' }
-  const proc = fork(resolve('scripts/run.mjs'), ['start'], {env})
+  const proc = launch ? launch(admin, key) : fork(resolve('scripts/run.mjs'), ['start'], {env})
   const finished = once(proc,'exit')
   let cookie = ''
   async function call(method, path, body, status=200) {
@@ -106,7 +107,15 @@ async function check(backend, encrypted, phase) {
       await call('POST','/auth/logout',undefined,204)
       await call('GET',path,undefined,401)
       await call('POST','/auth/login',{username:'admin',password:admin})
-      writeFileSync(join(dir,encrypted+'.xlsx'),await call('GET','/exports/xlsx'))
+      const workbook = await call('GET','/exports/xlsx')
+      writeFileSync(join(dir,encrypted+'.xlsx'),workbook)
+      if (launch) {
+        const form = new FormData()
+        form.set('file',new Blob([workbook]),'backup.xlsx')
+        form.set('preview','false')
+        const result = await call('POST','/imports',form)
+        assert.equal(result.saved,true,JSON.stringify(result.errors))
+      }
     }
     const saved=await call('GET',path)
     assertTemplates(saved.items,items)
@@ -167,11 +176,15 @@ async function check(backend, encrypted, phase) {
     console.log('PASS',backend,'encrypted',encrypted,'phase',phase,routes(contract).length,'operations')
   } finally {
     if(proc.connected)proc.disconnect()
+    else if (launch && proc.exitCode === null) {
+      if (process.platform === 'win32') execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F'])
+      else proc.kill()
+    }
     await finished
     for (const url of [front,back]) assert.equal(await fetch(url+'/api/health').catch(()=>null),null)
   }
 }
-for (const encrypted of [true,false]) {
+if (process.argv[1] === import.meta.filename) for (const encrypted of [true,false]) {
   const order = encrypted ? ['python','node','python'] : ['node','python','node']
   for(const [phase,backend] of order.entries())await check(backend,encrypted,phase)
 }

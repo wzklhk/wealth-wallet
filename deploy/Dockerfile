@@ -8,17 +8,14 @@ RUN npm run build
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV APP_MODE=server BACKEND_TYPE=node FRONTEND_HOST=0.0.0.0 APP_ENV=server
+ENV APP_MODE=server BACKEND_TYPE=node BACKEND_HOST=0.0.0.0 BACKEND_PORT=8888 APP_ENV=server WEALTH_WALLET_SERVE_WEB=1
 ENV WEALTH_WALLET_ENV_FILE=/app/data/.env
 RUN groupadd -r wallet && useradd --no-log-init -m -r -g wallet wallet \
     && install -d -o wallet -g wallet /app/data /app/backups
 COPY shared/ ./shared/
 COPY backend/node/ ./backend/node/
-RUN npm --prefix backend/node ci --include=dev --no-audit --no-fund \
-    && chown wallet:wallet /app/backend/node/node_modules
-COPY frontend/mode.mjs ./frontend/
-COPY scripts/run.mjs scripts/run-args.mjs ./scripts/
+RUN npm --prefix backend/node ci --omit=dev --install-links --no-audit --no-fund
 COPY --from=frontend /app/dist/server /app/dist/server
 USER wallet
 EXPOSE 8888
-CMD ["node", "scripts/run.mjs", "start"]
+CMD ["node", "--experimental-strip-types", "backend/node/src/start.ts"]

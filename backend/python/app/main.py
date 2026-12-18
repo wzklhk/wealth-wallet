@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -22,7 +23,19 @@ async def lifespan(app: FastAPI):
 
 
 def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -> FastAPI:
-    api = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan)
+    local_docs = frontend and (frontend / "swagger").is_dir()
+    api = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan,
+                  docs_url=None if local_docs else "/docs", redoc_url=None if local_docs else "/redoc")
+    if local_docs:
+        api.mount("/swagger", StaticFiles(directory=frontend / "swagger"), name="swagger")
+
+        @api.get("/redoc", include_in_schema=False)
+        @api.get("/docs", include_in_schema=False)
+        def documentation():
+            return get_swagger_ui_html(
+                openapi_url="/openapi.json", title="Wealth Wallet API",
+                swagger_js_url="/swagger/swagger-ui-bundle.js", swagger_css_url="/swagger/swagger-ui.css",
+                swagger_favicon_url="/swagger/favicon-32x32.png", swagger_ui_parameters={"validatorUrl": None})
     api.state.engine = build_engine(database_url)
     prefix = "/api"
     for router in (auth.router, catalog.router, entries.router, reports.router, snapshots.router, data.router):

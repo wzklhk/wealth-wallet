@@ -20,7 +20,7 @@ export function config(env = process.env) {
     encrypted: flag === 'true',
     url: options.DATABASE_URL || 'sqlite:///./data/wealth_wallet.db',
     migrationUrl: options.MIGRATION_DATABASE_URL,
-    backups: resolve(root, options.BACKUP_DIR || 'backups'),
+    backups: resolve(env.WEALTH_WALLET_STATE_ROOT || root, options.BACKUP_DIR || 'backups'),
     mysqlPublicKey: options.MYSQL_SERVER_PUBLIC_KEY,
     mysqlCA: options.MYSQL_SSL_CA,
     server: options.APP_ENV === 'server',

@@ -1,0 +1,132 @@
+name: Offline delivery
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+        backend: [node, python]
+    runs-on: ${{ matrix.os }}
+    env:
+      APP_MODE: server
+      BACKEND_TYPE: ${{ matrix.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        if: matrix.backend == 'python'
+        with:
+          python-version: '3.12'
+      - name: Build with relocatable CPython
+        if: runner.os == 'Linux' && matrix.backend == 'python'
+        run: |
+          python -m pip install uv
+          uv python install 3.12
+          "$(uv python find --managed-python 3.12)" -m venv .venv
+      - run: node scripts/run.mjs release
+      - name: Repeat archive tests with loopback only
+        if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" node scripts/offline-test.mjs "$3"' -- "$USER" "$PATH" "$BACKEND_TYPE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.os }}-${{ matrix.backend }}
+          path: release/wealth-wallet-*
+          if-no-files-found: error
+
+  standalone:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/run.mjs release APP_MODE=standalone
+      - run: node scripts/run.mjs build APP_MODE=standalone STANDALONE_STORAGE=indexeddb STANDALONE_OUTPUT_DIR=dist/indexed
+      - run: |
+          npm install --prefix dist/browser --no-save playwright
+          dist/browser/node_modules/.bin/playwright install --with-deps firefox
+          unzip release/*standalone.zip -d dist/unpacked
+          NODE_PATH="$PWD/dist/browser/node_modules" WALLET_BROWSERS=firefox node scripts/browser-test.mjs dist/unpacked/index.html dist/indexed/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone
+          path: release/wealth-wallet-*
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - if: "!startsWith(github.ref, 'refs/tags/')"
+        run: node scripts/run.mjs package APP_MODE=android
+      - if: startsWith(github.ref, 'refs/tags/')
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/wallet.jks"
+          printf '%s' "$KEYSTORE" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          unset KEYSTORE
+          node scripts/run.mjs release APP_MODE=android ANDROID_BUILD_TYPE=release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: release/wealth-wallet-*
+          if-no-files-found: error
+
+  assemble:
+    needs: [server, standalone, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - working-directory: release
+        run: |
+          test "$(ls *-server-* | wc -l)" -eq 8
+          sha256sum wealth-wallet-* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution
+          path: release/
+      - name: Publish only on matching version tag push
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f "release/wealth-wallet-${GITHUB_REF_NAME#v}-android.apk"
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

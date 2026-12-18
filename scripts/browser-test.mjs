@@ -1,15 +1,16 @@
-import { chromium, firefox } from 'playwright'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { resolve, join } from 'node:path'
 import { mkdtempSync,copyFileSync,existsSync,statSync,readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 
+const { chromium, firefox } = createRequire(import.meta.url)('playwright')
 const [file, indexed, exchange] = process.argv.slice(2)
 const dir = mkdtempSync(join(tmpdir(), '财务 回归 '))
 const moved = join(dir,'钱包 file.html')
 copyFileSync(file, moved)
-for (const channel of ['chrome','msedge','firefox']) {
+for (const channel of (process.env.WALLET_BROWSERS || 'chrome,msedge,firefox').split(',')) {
   const browser = channel === 'firefox' ? await firefox.launch() : await chromium.launch({channel})
   const encryptedPath = join(dir,channel+'-encrypted.xlsx')
   const password = '钱包-sample-passphrase'

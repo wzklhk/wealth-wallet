@@ -74,6 +74,8 @@ test('fail closed on invalid settings',()=>{
     assert.throws(()=>runtime({APP_MODE:'server',[name]:value}, {dev:true}))
   assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_STORAGE:'localstorage'}))
   assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_OUTPUT_DIR:'frontend'}))
+  for (const folder of ['dist/runtime-node/app','dist/runtime-python/config','release','dist/android'])
+    assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_OUTPUT_DIR:folder}))
 })
 
 test('android uses explicit combinations and HTTPS origins only',async()=>{

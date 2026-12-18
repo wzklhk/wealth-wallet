@@ -9,7 +9,7 @@ export const sqlite = (db) => db.client.config.client === 'better-sqlite3'
 export function sqliteFile(url) {
   if (!url.startsWith('sqlite:///')) return null
   const file = url.slice(10)
-  return file === ':memory:' ? file : resolve(root, file)
+  return file === ':memory:' ? file : resolve(process.env.WEALTH_WALLET_STATE_ROOT || root, file)
 }
 
 export function configureSqlite(conn, password) {

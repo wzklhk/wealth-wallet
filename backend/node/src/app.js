@@ -96,6 +96,7 @@ function register(app, pool, cfg) {
   }
 }
 
+/** @param {string | undefined} [web] */
 export async function createApp(cfg = config(), web = undefined) {
   const pool = await database(cfg)
   const app = Fastify({ exposeHeadRoutes: false, bodyLimit: 6000000 })

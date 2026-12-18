@@ -4,9 +4,17 @@
 
 同一套 Vue 页面支持 FastAPI、Fastify、浏览器离线 HTML 和 Android 13+。账本以余额快照为核心，支持多币种、资产负债、历史净值与收支分析。
 
-[在线打开文件版](https://wzklhk.github.io/wealth-wallet/) · [下载离线版](https://github.com/wzklhk/wealth-wallet/releases/latest/download/wealth-wallet.html)
+[在线打开文件版](https://wzklhk.github.io/wealth-wallet/) · [下载离线版](https://github.com/wzklhk/wealth-wallet/releases/latest)
 
 文件版在浏览器本地读取和保存工作簿，无需登录，账本不会上传到 GitHub。需要断网使用时，下载 HTML 后双击打开。
+
+## 选择交付方式 · Deployment
+
+[中文与英文部署指南 / Deployment guide](docs/OFFLINE.md) · [验收记录 / Verification](docs/OFFLINE_REPORT.md)
+
+开发者可从 Git 源码构建。生产使用对应平台的 `runtime` 包（预装匹配的 Node 或 CPython）或 `self-contained` 包（内置运行时）。解压后复制 `config/wallet.env.example` 为 `config/wallet.env`，执行 `start.bat` 或 `./start.sh`。独立 HTML 直接双击，Android 安装 APK。
+
+Build from Git for development. For offline servers, extract the matching runtime-dependent or self-contained archive. Copy the configuration template as described above and run the platform launcher. No production install or compilation is required.
 
 ## 快速启动
 
@@ -40,7 +48,7 @@ bash run.sh APP_MODE=server BACKEND_TYPE=python dev
 
 [Android 构建和连接](docs/ANDROID.md) · [Excel v2 迁移](docs/EXCEL_SCHEMA.md) · [分析模板和日期](docs/FINANCIAL_ANALYSIS.md)
 
-从源码构建使用 Node.js 22.13+ 和 npm，建议 Node 24。只有 Python 服务需要 Python 3.11+ 和 venv。首次准备依赖需要网络。默认后端为 Python。运行 `default` 或 `start` 时，Python 和 Node.js 均直接托管 `dist/server`，页面、`/api` 和 `/docs` 共用 http://127.0.0.1:8888。只有 `dev` 会启动 Vite，将 `/api` 转发到默认端口 8000。运行期间保持终端开启，按 Ctrl+C 停止。
+从源码构建使用 Node.js 22.13+ 和 npm，建议 Node 24。只有 Python 服务需要 Python 3.11+ 和 venv。首次准备依赖需要网络。默认后端为 Python。运行 `default` 或 `start` 时，Python 和 Node.js 均直接托管 `dist/runtime-<backend>/app/dist/server`，页面、`/api` 和 `/docs` 共用 http://127.0.0.1:8888。只有 `dev` 会启动 Vite，将 `/api` 转发到默认端口 8000。运行期间保持终端开启，按 Ctrl+C 停止。
 
 空库首次启动生成管理员 admin。可预设 ADMIN_PASSWORD，未设置时到根 .env 查看生成值。默认 SQLite 使用 SQLCipher，请另行备份 SQLITE_PASSWORD 和数据库。切换后端前先停服并备份，保留原连接与密码，仅改 BACKEND_TYPE。支持 MySQL 和 PostgreSQL。
 
@@ -59,7 +67,8 @@ shared/                 contracts、schemas、domain
 scripts/                run.mjs、契约和浏览器测试
 colab/、colab.ipynb     运行时、加密备份、认证分析与 Notebook
 docs/                   部署、迁移、接口、架构和回归说明
-dist/                   server、standalone 和 android（自动生成）
+dist/                   runtime-node、runtime-python、standalone 和 android（自动生成）
+release/                离线包与 SHA256SUMS
 data/、backups/         默认数据库和备份（按需生成）
 .env、run.ps1、run.sh   统一配置与启动入口
 ```
@@ -68,7 +77,10 @@ data/、backups/         默认数据库和备份（按需生成）
 | --- | --- | --- |
 | default 或无参数 | 检查端口和依赖、迁移、构建并运行 | 构建、检查、退出 |
 | prepare | 准备前后端依赖 | 准备前端依赖 |
-| build | 只构建生产前端 | 同上 |
+| build | 生成包含前后端与生产依赖的目录 | 生成 HTML |
+| package | 构建并归档两种版本包 | 构建 ZIP |
+| release | 测试、构建、打包并验证解压启动 | 测试并打包 |
+| clean | 清理所选后端的程序文件，保留配置和数据 | 清理生成的 HTML |
 | start | 使用已有生产构建 | 同上 |
 | dev | 启动 API 与 Vite 前端热更新 | 仅启动 Vue / Vite 热更新，默认 http://127.0.0.1:8888 |
 | test | 所选后端与前端测试 | 仅前端测试 |

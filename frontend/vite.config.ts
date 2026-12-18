@@ -5,7 +5,7 @@ import { runtime, root } from './mode.mjs'
 import { singleFile } from './single-file'
 
 export default defineConfig(({ command }) => {
-  const cfg = runtime(process.env, { dev: command === 'serve' })
+  const cfg = runtime(process.env, { dev: command === 'serve' && !process.env.VITEST })
   const standalone = cfg.local
   const adapter = cfg.android ? 'android' : standalone ? 'local' : 'api'
   return {
