@@ -66,10 +66,10 @@ export function runtime(overrides = process.env, { dev = false } = {}) {
   const backend = choose('BACKEND_TYPE', env.APP_MODE === undefined && env.VITE_EXCEL_MODE === 'false' ? 'node' : 'python', ['python', 'node'])
   const environment = choose('APP_ENV', 'production', ['development', 'production', 'local', 'server'])
   const { frontHost, frontPort, web } = frontendAddress()
-  const backHost = host('BACKEND_HOST', '127.0.0.1')
-  const backPort = port('BACKEND_PORT', 8000)
-  if (frontPort === backPort) throw Error('FRONTEND_PORT and BACKEND_PORT must differ')
-  const api = env.API_BASE_URL ?? address(backHost, backPort) + '/api'
+  const backHost = dev ? host('BACKEND_HOST', '127.0.0.1') : frontHost
+  const backPort = dev ? port('BACKEND_PORT', 8000) : frontPort
+  if (dev && frontPort === backPort) throw Error('FRONTEND_PORT and BACKEND_PORT must differ')
+  const api = dev ? env.API_BASE_URL ?? address(backHost, backPort) + '/api' : web + '/api'
   if (!URL.canParse(api) || !/^https?:\/\/[^@/?#]+\/api\/?$/.test(api)) throw Error('Invalid API_BASE_URL (expected http[s]://host[:port]/api)')
   flag('SQLITE_ENCRYPTION', 'true')
   choose('DEFAULT_LANGUAGE', 'zh-CN', ['zh-CN', 'en'])

@@ -29,9 +29,9 @@ Colab 适配见[用例](testing/colab/test-cases.md)和[执行报告](testing/co
 | Node + SQLite | TypeScript 检查通过，18 项通过，含精度、权限、迁移、加密转换、恢复和事务 |
 | MySQL 8.0.31 | 独立临时实例，Python 57 项通过，Node API 10 项通过，Node → Python → Node 读写同一库通过 |
 | PostgreSQL 19.0 | 独立临时实例，Python 57 项通过，Node API 10 项通过，Python → Node → Python 读写同一库通过 |
-| SQLite 往返 | SQLCipher 4 兼容库 Python → Node → Python，明文库 Node → Python → Node。切换后仍可登录、查询及更新。6 次启动均检查前端代理、后端健康、接口集合和退出后端口释放 |
+| SQLite 往返 | SQLCipher 4 兼容库 Python → Node → Python，明文库 Node → Python → Node。切换后仍可登录、查询及更新。6 次启动均检查同端口页面、静态资源、API 健康状态、接口集合和退出后端口释放 |
 | HTTP 契约 | 40 条路径、56 个方法与路径组合。自动比较两端的操作集合，实发请求覆盖登录、401、422、404、账本 CRUD、账户、快照、分页、净值和文件交换。没有逐个穷举所有端点参数组合 |
-| 服务器浏览器 | Chrome 经独立前端服务登录 FastAPI 和 Fastify，新增、编辑账本，刷新后读取并删除，均通过 |
+| 服务器浏览器 | Chrome 经统一入口登录 FastAPI 和 Fastify，新增、编辑账本，刷新后读取并删除，均通过 |
 | 跨模式交换 | 两个后端均导入 Chrome 离线导出的 Excel，并核对负余额。三款浏览器都导入两个后端的 Excel，核对快照金额 |
 | 产物检查 | 单个 HTML，无外链脚本及样式，未发现构建时传入的测试口令和测试私有变量值。Vite 提示第三方 Zod 注释及服务版大分包，构建成功 |
 

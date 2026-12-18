@@ -15,8 +15,8 @@ for (const backend of ['python','node']) {
  const port=backend==='python'? 19882 : 19884
  const uri='http://127.0.0.1:'+port
  const env={...process.env,WEALTH_WALLET_ENV_FILE:join(dir,'.env'),AUTO_OPEN_BROWSER:'false',
-   APP_ENV:'production',DEFAULT_LANGUAGE:'zh-CN',APP_MODE:'server',BACKEND_TYPE:backend,FRONTEND_PORT:String(port),BACKEND_PORT:String(port+1),
-   FRONTEND_HOST:'127.0.0.1',BACKEND_HOST:'127.0.0.1',API_BASE_URL:'http://127.0.0.1:'+(port+1)+'/api',
+   APP_ENV:'production',DEFAULT_LANGUAGE:'zh-CN',APP_MODE:'server',BACKEND_TYPE:backend,FRONTEND_PORT:String(port),
+   FRONTEND_HOST:'127.0.0.1',
    DATABASE_URL:'sqlite:///'+join(dir,backend+'.db').replaceAll('\\','/'),MIGRATION_DATABASE_URL:'',
    ADMIN_PASSWORD:password,SQLITE_ENCRYPTION:'false'}
  const proc=fork('scripts/run.mjs',['start'],{env})

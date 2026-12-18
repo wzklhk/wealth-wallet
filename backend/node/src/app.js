@@ -157,11 +157,12 @@ export async function createApp(cfg = config(), web = undefined) {
     for (const routes of [authRoutes, catalogRoutes, entryRoutes, snapshotRoutes, reportRoutes, dataRoutes])
       routes(route, cfg)
     const built = web && existsSync(resolve(web, 'index.html'))
-    if (built) await app.register(assets, { root: web, serve: false })
+    if (built) await app.register(assets, { root: web, serve: false, cacheControl: false })
     if (built && existsSync(resolve(web, 'assets')))
-      await app.register(assets, { root: resolve(web, 'assets'), prefix: '/assets/', decorateReply: false })
+      await app.register(assets, { root: resolve(web, 'assets'), prefix: '/assets/', decorateReply: false,
+        maxAge: '1y', immutable: true })
     app.setNotFoundHandler(async (req, reply) => {
-      if (!built || req.method !== 'GET' || /^\/api(?:[/?]|$)/.test(req.url))
+      if (!built || !['GET', 'HEAD'].includes(req.method) || /^\/(?:api|assets)(?:[/?]|$)/.test(req.url))
         return reply.code(404).send({ detail: 'Endpoint not found' })
       reply.header('Cache-Control', 'no-cache')
       reply.header(

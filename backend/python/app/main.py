@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -39,6 +40,8 @@ def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -
         response.headers["Referrer-Policy"] = "no-referrer"
         if is_api:
             response.headers["Cache-Control"] = "no-store"
+        elif request.url.path.startswith("/assets/") and response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 
     @api.exception_handler(RequestValidationError)
@@ -65,13 +68,10 @@ def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -
         if (web / "assets").is_dir():
             api.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
 
-        @api.get("/{path:path}", include_in_schema=False)
+        @api.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
         def serve_frontend(path: str):
-            if path == "api" or path.startswith("api/"):
+            if path in ("api", "assets") or path.startswith(("api/", "assets/")):
                 raise HTTPException(404, "Endpoint not found")
-            file = (web / path).resolve()
-            if file.is_relative_to(web) and file.is_file() and file.name != "index.html":
-                return FileResponse(file)
             return FileResponse(web / "index.html", headers={
                 "Cache-Control": "no-cache",
                 "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -80,4 +80,4 @@ def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -
     return api
 
 
-app = create_app()
+app = create_app(frontend=ROOT / "dist" / "server" if os.getenv("WEALTH_WALLET_SERVE_WEB") == "1" else None)

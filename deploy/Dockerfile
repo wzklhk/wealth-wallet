@@ -16,7 +16,7 @@ COPY shared/ ./shared/
 COPY backend/node/ ./backend/node/
 RUN npm --prefix backend/node ci --include=dev --no-audit --no-fund \
     && chown wallet:wallet /app/backend/node/node_modules
-COPY frontend/run.mjs frontend/mode.mjs ./frontend/
+COPY frontend/mode.mjs ./frontend/
 COPY scripts/run.mjs scripts/run-args.mjs ./scripts/
 COPY --from=frontend /app/dist/server /app/dist/server
 USER wallet

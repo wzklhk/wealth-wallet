@@ -47,7 +47,7 @@ function dependencies(dir) {
       if (!existsSync(copy) || !readFileSync(copy).equals(readFileSync(original))) copyFileSync(original, copy)
     }
   }
-  if (!existsSync(stamp) || readFileSync(stamp,'utf8') !== digest) writeFileSync(stamp, digest)
+  if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== digest) writeFileSync(stamp, digest)
 }
 function python(test = false) {
   const exe = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
@@ -78,9 +78,8 @@ function open(url) {
   child.unref()
 }
 async function serve(cfg, py, dev) {
-  const { frontend } = await import('../frontend/run.mjs')
-  const api = py ? spawn(py, ['-m','app.start','--supervised'], { cwd: pyDir, stdio:['pipe','inherit','inherit'] }) :
-    spawn(process.execPath, ['--experimental-strip-types', nodeDir + '/src/start.ts'], { stdio:'inherit' })
+  const api = py ? spawn(py, ['-m', 'app.start', '--supervised'], { cwd: pyDir, stdio: ['pipe', 'inherit', 'inherit'] }) :
+    spawn(process.execPath, ['--experimental-strip-types', nodeDir + '/src/start.ts'], { stdio: 'inherit' })
   let web, stopping = false
   async function stop() {
     stopping = true
@@ -90,7 +89,7 @@ async function serve(cfg, py, dev) {
     }
     await web?.close()
   }
-  for (const signal of ['SIGINT','SIGTERM']) process.once(signal, stop)
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop)
   if (process.send) process.once('disconnect', stop)
   const exited = once(api, 'exit')
   if (process.env.APP_RUNTIME === 'colab') {
@@ -108,7 +107,10 @@ async function serve(cfg, py, dev) {
       await new Promise(done => setTimeout(done, 250))
     }
     if (stopping) return
-    web = await frontend(cfg, dev)
+    if (dev) {
+      const { frontend } = await import('../frontend/run.mjs')
+      web = await frontend()
+    }
     console.log('Frontend ' + cfg.web + '\nAPI ' + cfg.api)
     if (cfg.open) open(cfg.web)
     const [code] = await exited
@@ -117,10 +119,10 @@ async function serve(cfg, py, dev) {
 }
 async function main() {
   const { command, args, overrides } = parseRunArgs(process.argv.slice(2))
-  if (['help','-h','--help'].includes(command)) return console.log(usage)
-  if (!['default','prepare','build','start','dev','test','migrate','demo'].includes(command) ||
-      (args.length && command !== 'demo')) throw Error(usage)
-  const [major,minor] = process.versions.node.split('.').map(Number)
+  if (['help', '-h', '--help'].includes(command)) return console.log(usage)
+  if (!['default', 'prepare', 'build', 'start', 'dev', 'test', 'migrate', 'demo'].includes(command) ||
+    (args.length && command !== 'demo')) throw Error(usage)
+  const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
   // Both launchers start a fresh Node process. Its children inherit the same overrides.
   Object.assign(process.env, overrides)
@@ -134,19 +136,19 @@ async function main() {
     return
   }
   if (cfg.android) {
-    if (!['default','build','test'].includes(command)) throw Error('Use build or test in Android mode')
-    if (command==='test') { dependencies('frontend'); return npm('frontend','test') }
+    if (!['default', 'build', 'test'].includes(command)) throw Error('Use build or test in Android mode')
+    if (command === 'test') { dependencies('frontend'); return npm('frontend', 'test') }
     const { buildAndroid } = await import('./android.mjs')
-    return buildAndroid(cfg,()=>{ dependencies('frontend'); npm('frontend','run','build') })
+    return buildAndroid(cfg, () => { dependencies('frontend'); npm('frontend', 'run', 'build') })
   }
-  const page = resolve(cfg.outDir,'index.html')
+  const page = resolve(cfg.outDir, 'index.html')
   if (cfg.local) {
-    if (['migrate','demo'].includes(command)) throw Error('Database commands require APP_MODE=server')
+    if (['migrate', 'demo'].includes(command)) throw Error('Database commands require APP_MODE=server')
     dependencies('frontend')
-    if (command === 'test') return npm('frontend','test')
+    if (command === 'test') return npm('frontend', 'test')
     if (command === 'dev') {
       const { frontend } = await import('../frontend/run.mjs')
-      const web = await frontend(cfg, true)
+      const web = await frontend()
       const stop = () => web.close()
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop)
       if (process.send) process.once('disconnect', stop)
@@ -154,38 +156,41 @@ async function main() {
       if (cfg.open) open(cfg.web)
       return
     }
-    npm('frontend','run','build')
-    const html = readFileSync(page,'utf8')
+    npm('frontend', 'run', 'build')
+    const html = readFileSync(page, 'utf8')
     if (!html.includes('<style>') || !html.includes('<script>') || /<script[^>]*\bsrc=|<link\b[^>]*href=/i.test(html))
       throw Error('Invalid standalone bundle')
     console.log('Wealth Wallet · Standalone\nBuild: Success\n' + page + '\n请直接双击 index.html 使用，无需服务器，可关闭终端。')
     if (cfg.open) open(pathToFileURL(page).href)
     return
   }
-  const dev = command === 'dev' || command === 'default' && cfg.environment === 'development'
-  const launch = ['default','start','dev'].includes(command)
+  const dev = command === 'dev'
+  const launch = ['default', 'start', 'dev'].includes(command)
   if (launch) {
     await checkPort(cfg.frontHost, cfg.frontPort)
-    await checkPort(cfg.backHost, cfg.backPort)
+    if (dev) await checkPort(cfg.backHost, cfg.backPort)
   }
-  if (command !== 'start' && !['demo','migrate'].includes(command)) dependencies('frontend')
-  if (command === 'build') return npm('frontend','run','build')
+  if (command !== 'start' && !['demo', 'migrate'].includes(command)) dependencies('frontend')
+  if (command === 'build') return npm('frontend', 'run', 'build')
   if (command === 'start' && !existsSync(page)) throw Error('Run build first')
-  Object.assign(process.env, { BACKEND_HOST:cfg.backHost, BACKEND_PORT:String(cfg.backPort), APP_ENV:cfg.environment })
+  Object.assign(process.env, {
+    BACKEND_HOST: cfg.backHost, BACKEND_PORT: String(cfg.backPort), APP_ENV: cfg.environment,
+    WEALTH_WALLET_SERVE_WEB: launch && !dev ? '1' : '0'
+  })
   if (Object.keys(overrides).length && command !== 'test') process.env.WEALTH_WALLET_ENV_READONLY = '1'
   const py = cfg.backend === 'python' ? python(command === 'test') : null
   if (!py) dependencies(nodeDir)
   if (command === 'test') {
     run(process.execPath, ['--test', 'scripts/config.test.mjs'])
-    if (py) run(py,['-m','pytest','-q'],pyDir)
-    else npm(nodeDir,'test')
-    return npm('frontend','test')
+    if (py) run(py, ['-m', 'pytest', '-q'], pyDir)
+    else npm(nodeDir, 'test')
+    return npm('frontend', 'test')
   }
-  if (command === 'demo') return py ? run(py,['-m','app.demo',...args],pyDir) : run(process.execPath,['--experimental-strip-types',cli,'demo',...args])
-  if (py) run(py,['-m','alembic','upgrade','head'],pyDir)
-  else run(process.execPath,['--experimental-strip-types',cli,'migrate'])
+  if (command === 'demo') return py ? run(py, ['-m', 'app.demo', ...args], pyDir) : run(process.execPath, ['--experimental-strip-types', cli, 'demo', ...args])
+  if (py) run(py, ['-m', 'alembic', 'upgrade', 'head'], pyDir)
+  else run(process.execPath, ['--experimental-strip-types', cli, 'migrate'])
   if (!launch) return
-  if (!dev && command !== 'start') npm('frontend','run','build')
+  if (!dev && command !== 'start') npm('frontend', 'run', 'build')
   await serve(cfg, py, dev)
 }
 main().catch(error => { console.error('Wealth Wallet:', error.message); process.exitCode = 1 })

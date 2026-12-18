@@ -89,17 +89,15 @@ class Wallet:
         self.auto = enabled("COLAB_AUTO_BACKUP")
         self.env.update(APP_RUNTIME="colab", APP_MODE="server", BACKEND_TYPE=backend,
                         APP_ENV="production", AUTO_OPEN_BROWSER="false", SQLITE_ENCRYPTION="true",
-                        FRONTEND_HOST="127.0.0.1", BACKEND_HOST="127.0.0.1",
+                        FRONTEND_HOST="127.0.0.1",
                         WEALTH_WALLET_ENV_FILE=str(self.local / ".env"),
                         DATABASE_URL="sqlite:///" + self.db.as_posix(), MIGRATION_DATABASE_URL="",
                         BACKUP_DIR=str(self.local / "maintenance"))
-        with socket.socket() as front, socket.socket() as back:
-            for name, sock in (("FRONTEND_PORT", front), ("BACKEND_PORT", back)):
-                sock.bind(("127.0.0.1", int(self.env.get(name) or 0)))
-                self.env[name] = str(sock.getsockname()[1])
-        self.port = int(self.env["FRONTEND_PORT"])
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", int(self.env.get("FRONTEND_PORT") or 0)))
+            self.port = sock.getsockname()[1]
+        self.env["FRONTEND_PORT"] = str(self.port)
         self.url = f"http://127.0.0.1:{self.port}/api"
-        self.env["API_BASE_URL"] = "http://127.0.0.1:" + self.env["BACKEND_PORT"] + "/api"
         key = key or getpass.getpass("SQLCipher key (keep separately / 原库密钥，新库请设置): ")
         password = password or getpass.getpass("Initial admin password / 新库管理员密码 (8–128): ")
         if not key.strip() or not password.strip() or not 8 <= len(password) <= 128:
@@ -149,12 +147,11 @@ class Wallet:
             return
         if not self.archive or not self.db.is_file():
             raise RuntimeError("Run initialize() first")
-        for key in ("FRONTEND_PORT", "BACKEND_PORT"):
-            with socket.socket() as probe:
-                try:
-                    probe.bind(("127.0.0.1", int(self.env[key])))
-                except OSError as error:
-                    raise RuntimeError(f"{key} occupied. Choose a free port") from error
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", self.port))
+            except OSError as error:
+                raise RuntimeError("FRONTEND_PORT occupied. Choose a free port") from error
         self.process = sp.Popen([self.env["NODE"], "scripts/run.mjs", "start"],
                                 cwd=ROOT, env=self.env, stdin=sp.PIPE, stdout=sp.DEVNULL,
                                 stderr=sp.DEVNULL)

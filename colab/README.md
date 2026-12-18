@@ -22,7 +22,7 @@ Notebook 在调用 Wallet 前设置进程环境。仓库 .env.example 只提供�
 | COLAB_BACKUP_INTERVAL_SECONDS | 300，正整数 |
 | COLAB_BACKUP_KEEP | 10，正整数。仅清理本次会话的旧快照，保留历史关系元数据 |
 | DATABASE_URL、BACKUP_DIR | 从 /content/ww-temp 或 /content/ww-drive 派生本地库和维护目录 |
-| FRONTEND_PORT、BACKEND_PORT | 未指定则选择空闲端口。仅监听 127.0.0.1，API_BASE_URL 指向本地后端 |
+| FRONTEND_PORT | 未指定则选择一个空闲端口。页面和 API 共用此端口，仅监听 127.0.0.1 |
 
 ### 访问与分析
 

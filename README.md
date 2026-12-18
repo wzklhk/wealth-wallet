@@ -40,7 +40,7 @@ bash run.sh APP_MODE=server BACKEND_TYPE=python dev
 
 [Android 构建和连接](docs/ANDROID.md) · [Excel v2 迁移](docs/EXCEL_SCHEMA.md) · [分析模板和日期](docs/FINANCIAL_ANALYSIS.md)
 
-从源码构建使用 Node.js 22.13+ 和 npm，建议 Node 24。只有 Python 服务需要 Python 3.11+ 和 venv。首次准备依赖需要网络。默认服务后端为 Python，API 地址为 http://127.0.0.1:8000/api，接口文档位于后端 /docs。前端独立监听，代理 /api。运行期间保持终端开启，按 Ctrl+C 停止。
+从源码构建使用 Node.js 22.13+ 和 npm，建议 Node 24。只有 Python 服务需要 Python 3.11+ 和 venv。首次准备依赖需要网络。默认后端为 Python。运行 `default` 或 `start` 时，Python 和 Node.js 均直接托管 `dist/server`，页面、`/api` 和 `/docs` 共用 http://127.0.0.1:8888。只有 `dev` 会启动 Vite，将 `/api` 转发到默认端口 8000。运行期间保持终端开启，按 Ctrl+C 停止。
 
 空库首次启动生成管理员 admin。可预设 ADMIN_PASSWORD，未设置时到根 .env 查看生成值。默认 SQLite 使用 SQLCipher，请另行备份 SQLITE_PASSWORD 和数据库。切换后端前先停服并备份，保留原连接与密码，仅改 BACKEND_TYPE。支持 MySQL 和 PostgreSQL。
 

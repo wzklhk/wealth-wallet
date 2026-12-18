@@ -22,7 +22,7 @@ node scripts/contract-test.mjs
 | COLAB-007 | 集成 | 用 Node 打开 Python 备份 | 相同登录、模板与余额 |
 | COLAB-008 | 集成 | server 模式运行 build | Vue 类型检查、构建成功 |
 | COLAB-009 | 集成 | 启动、重复启动、关闭管道并停止 | 服务可控且退出释放端口 |
-| COLAB-010 | 集成 | 从前端代理请求 /api/health | 就绪后 HTTP 200 |
+| COLAB-010 | 集成 | 从统一入口请求 /api/health | 就绪后 HTTP 200 |
 | COLAB-011 | 端到端 | 请求 /accounts、入口 JS，并用 Chrome 刷新 | HTML、静态文件及登录态可用 |
 | COLAB-012 | 集成 | 匿名报表、登录、越权、撤权和批量失败 | 401、隔离、回滚 |
 | COLAB-013 | 集成 | 初始化空库再运行 worker check | 表和迁移版本一致 |

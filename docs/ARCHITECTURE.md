@@ -2,7 +2,7 @@
 
 [基线盘点和实施顺序](REFACTOR.md)记录了原分支现状。根 run 脚本调用 scripts/run.mjs，配置解析位于 frontend/mode.mjs。启动器为每个运行模式选择依赖，不向前端传递服务器环境变量。构建配置以白名单定义 WALLET_LOCAL 和 WALLET_STORAGE，禁用 Vite 默认环境前缀注入。
 
-前端使用 Vue 3、Pinia、Vue Router、Vue I18n、Element Plus 和 ECharts。页面通过 services/wallet.ts 和 store.ts 访问 repositories/factory.ts。构建时 #wallet-adapter 解析到 api.ts、local.ts 或 android.ts，统一异步接口位于 repositories/interfaces.ts。服务实现以 Axios 处理会话和下载，独立前端服务在 frontend/run.mjs 中转发同源 /api。离线实现由 excel/session.ts 和 requests.ts 调用内存模型，批量操作先在副本校验。IndexedDB 提交失败不会发布变更。config/capabilities.ts 集中声明功能差异。
+前端使用 Vue 3、Pinia、Vue Router、Vue I18n、Element Plus 和 ECharts。页面通过 services/wallet.ts 和 store.ts 访问 repositories/factory.ts。构建时 #wallet-adapter 解析到 api.ts、local.ts 或 android.ts，统一异步接口位于 repositories/interfaces.ts。服务实现以 Axios 处理会话和下载，生产由 Fastify 或 FastAPI 在同一端口提供 dist/server 和 /api，仅 dev 使用 Vite 代理 /api。离线实现由 excel/session.ts 和 requests.ts 调用内存模型，批量操作先在副本校验。IndexedDB 提交失败不会发布变更。config/capabilities.ts 集中声明功能差异。
 
 Python 端使用 FastAPI、SQLAlchemy、Pydantic、Alembic 和 openpyxl。Node 端使用 Fastify、Knex、Zod、ExcelJS 和 csv-parse，保留原 JavaScript 业务模块，入口、授权和返回时间规范化使用 TypeScript。两端互不导入、互不调用，分别通过 sqlcipher3 和 better-sqlite3-multiple-ciphers 访问加密库。共享数据库版本表及精度表。Node 通过 file: 依赖使用 shared/domain，前端通过 Vite 直接引用该目录。前端构建不安装后端依赖。
 
@@ -20,7 +20,7 @@ Python 端使用 FastAPI、SQLAlchemy、Pydantic、Alembic 和 openpyxl。Node �
 
 ## Colab 运行环境
 
-`APP_RUNTIME=colab` 与 `APP_MODE` 正交。[Notebook](../colab/README.md) 通过子进程环境传递配置，复用现有生产前端、同源代理、两种后端和离线构建。启动器监听 Notebook 管道结束以停止服务。端口预览不修改 CSP 或会话策略。数据库维护子进程在项目 venv 运行，两个后端共用 SQLCipher 维护工具。七张核心业务表、会话和限流表、迁移版本保持原样。
+`APP_RUNTIME=colab` 与 `APP_MODE` 正交。[Notebook](../colab/README.md) 通过子进程环境传递配置，复用两种后端的单端口托管和离线构建。启动器监听 Notebook 管道结束以停止服务。端口预览不修改 CSP 或会话策略。数据库维护子进程在项目 venv 运行，两个后端共用 SQLCipher 维护工具。七张核心业务表、会话和限流表、迁移版本保持原样。
 
 ```mermaid
 flowchart LR

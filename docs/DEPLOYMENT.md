@@ -36,10 +36,10 @@ bash run.sh dev APP_MODE=server BACKEND_TYPE=python FRONTEND_PORT=9108
 | --- | --- | --- |
 | APP_MODE | server | server、standalone 或 android。显式配置优先于旧 VITE_EXCEL_MODE |
 | BACKEND_TYPE | python | python 或 node。旧开关为 false 且未显式设 APP_MODE 时沿用 node |
-| APP_ENV | production | production 使用构建产物，development 用 Vite。兼容 local 和启用 Secure Cookie 的 server |
-| FRONTEND_HOST / FRONTEND_PORT | 127.0.0.1 / 8888 | 主机名或 IPv4，端口 1–65535，兼容 APP_HOST / APP_PORT |
-| BACKEND_HOST / BACKEND_PORT | 127.0.0.1 / 8000 | API 监听地址与端口，两个端口不能相同 |
-| API_BASE_URL | 后端地址加 /api | 设为 HTTP(S) 上游的 /api，浏览器仅访问同源 /api |
+| APP_ENV | production | 支持 production、development、local 和启用 Secure Cookie 的 server。仅 dev 命令启动 Vite |
+| FRONTEND_HOST / FRONTEND_PORT | 127.0.0.1 / 8888 | 统一访问地址，生产由后端监听，dev 由 Vite 监听。主机名或 IPv4，端口 1–65535，兼容 APP_HOST / APP_PORT |
+| BACKEND_HOST / BACKEND_PORT | 127.0.0.1 / 8000 | 仅 dev 使用，API 端口须与 Vite 端口不同 |
+| API_BASE_URL | 后端地址加 /api | 仅 dev 设置 Vite 的 HTTP(S) 上游 /api，浏览器仅访问同源 /api |
 | APP_NAME | Wealth Wallet | API 标题，非空 |
 | DEFAULT_LANGUAGE / DEFAULT_CURRENCY | zh-CN / CNY | zh-CN 或 en，币种取 shared/domain/currencies.json 中的代码 |
 | DATABASE_URL | sqlite:///./data/wealth_wallet.db | SQLite 文件、MySQL 或 PostgreSQL |
@@ -54,7 +54,9 @@ bash run.sh dev APP_MODE=server BACKEND_TYPE=python FRONTEND_PORT=9108
 
 ## 独立部署
 
-默认启动器负责运行两个监听端口。使用 dev 启动 Vite 热更新，使用 build 只生成 dist/server。可以单独将 dist/server 发布到静态 Web 服务，非资源路径回退到 index.html，将 /api/ 原样代理给后端并转发 Cookie。保留 X-Wealth-Request，限制上传体积，外部访问配置 HTTPS 并设 APP_ENV=server。不要公开项目根目录。部署跨主机时只允许前端代理访问后端。
+`default` 构建后启动，`build` 只生成 `dist/server`，`start` 复用已有构建。Fastify 或 FastAPI 直接提供页面、静态资源和 API，只监听 `FRONTEND_HOST:FRONTEND_PORT`。原有的 `BACKEND_HOST`、`BACKEND_PORT` 和 `API_BASE_URL` 仅在 `dev` 下生效。即使设置了 `APP_ENV=development`，也需显式运行 `dev` 才会开启双端口热更新。
+
+可以单独将 dist/server 发布到静态 Web 服务，非资源路径回退到 index.html，将 /api/ 原样代理给后端并转发 Cookie。保留 X-Wealth-Request，限制上传体积，外部访问配置 HTTPS 并设 APP_ENV=server。不要公开项目根目录。部署跨主机时只允许前端代理访问后端。
 
 开发人员也可独立运行后端，保留仓库中的 shared。Node 执行 `npm --prefix backend/node ci`，然后 `npm --prefix backend/node start`。Python 使用独立环境，在 backend/python 内安装 `python -m pip install ".[test]"`，执行 `python -m alembic upgrade head`，再执行 `python -m app.start`。后端直接运行时也从根目录加载配置。根脚本是日常统一入口。
 

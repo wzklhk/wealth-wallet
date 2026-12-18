@@ -56,11 +56,22 @@ test('standalone dev uses the frontend address and ignores backend settings',()=
   assert.throws(()=>runtime({...env, FRONTEND_PORT:'0'}, { dev:true }), /FRONTEND_PORT/)
   assert.equal(runtime({...env, FRONTEND_PORT:'0'}).web,undefined)
 })
+test('server shares the public address except in dev', () => {
+  const env = { APP_MODE:'server', FRONTEND_HOST:'0.0.0.0', FRONTEND_PORT:'9108',
+    BACKEND_HOST:'127.0.0.1', BACKEND_PORT:'9108', API_BASE_URL:'invalid' }
+  const cfg = runtime(env)
+  assert.equal(cfg.backHost, cfg.frontHost)
+  assert.equal(cfg.backPort, 9108)
+  assert.equal(cfg.api, 'http://127.0.0.1:9108/api')
+  assert.throws(() => runtime(env, {dev:true}), /must differ/)
+  const dev = runtime({...env, BACKEND_PORT:'9109', API_BASE_URL:undefined}, {dev:true})
+  assert.equal(dev.api, 'http://127.0.0.1:9109/api')
+})
 test('fail closed on invalid settings',()=>{
   for(const [name,value] of Object.entries({APP_MODE:'auto',BACKEND_TYPE:'java',APP_ENV:'staging',
     FRONTEND_PORT:'0',BACKEND_PORT:'12.3',API_BASE_URL:'ftp://example.com/api',DATABASE_URL:'foo',
     SQLITE_ENCRYPTION:'yes',AUTO_OPEN_BROWSER:'1'}))
-    assert.throws(()=>runtime({APP_MODE:'server',[name]:value}))
+    assert.throws(()=>runtime({APP_MODE:'server',[name]:value}, {dev:true}))
   assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_STORAGE:'localstorage'}))
   assert.throws(()=>runtime({APP_MODE:'standalone',STANDALONE_OUTPUT_DIR:'frontend'}))
 })
