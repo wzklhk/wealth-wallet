@@ -49,7 +49,7 @@ export function runtime(overrides = process.env, { dev = false } = {}) {
     const storage = choose('STANDALONE_STORAGE', 'file', ['file', 'indexeddb'])
     const outDir = resolve(root, env.STANDALONE_OUTPUT_DIR ?? 'dist/standalone')
     const rel = relative(root, outDir)
-    if (!rel || isAbsolute(rel) || rel.startsWith('..') || /^(?:\.|backend|frontend|shared|scripts|data|backups|docs|release|dist[\\/](?:server|android|runtime-node|runtime-python))(?:[\\/]|$)/i.test(rel) || rel === 'dist')
+    if (!rel || isAbsolute(rel) || rel.startsWith('..') || /^(?:\.|backend|frontend|shared|scripts|data|backups|docs|deploy|colab|release|dist[\\/](?:\.tmp|server|android|runtime-node|runtime-python))(?:[\\/]|$)/i.test(rel) || rel === 'dist')
       throw Error('STANDALONE_OUTPUT_DIR must be a dedicated output folder inside the project')
     let directory = root
     for (const part of rel.split(/[\\/]/).concat('index.html')) {

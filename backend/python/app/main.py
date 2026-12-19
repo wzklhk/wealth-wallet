@@ -22,9 +22,21 @@ async def lifespan(app: FastAPI):
     yield
 
 
+def _read_app_version() -> str:
+    base = Path(__file__).resolve().parent
+    for rel in ("../../../VERSION", "../../../../VERSION"):
+        candidate = (base / rel).resolve()
+        if candidate.is_file():
+            return candidate.read_text("utf-8").strip()
+    return "0.1.0"
+
+
+APP_VERSION = _read_app_version()
+
+
 def create_app(database_url: str = DATABASE_URL, frontend: Path | None = None) -> FastAPI:
     local_docs = frontend and (frontend / "swagger").is_dir()
-    api = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan,
+    api = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
                   docs_url=None if local_docs else "/docs", redoc_url=None if local_docs else "/redoc")
     if local_docs:
         api.mount("/swagger", StaticFiles(directory=frontend / "swagger"), name="swagger")

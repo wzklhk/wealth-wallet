@@ -85,6 +85,19 @@ export async function check(backend, encrypted, phase, launch) {
     for (const path of ['/api/missing','/assets/missing.js'])
       assert.equal((await fetch(front+path)).status,404)
     assert.deepEqual(routes(await (await fetch(front+'/openapi.json')).json()),routes(contract))
+    const docsRes = await fetch(front + '/docs')
+    assert.equal(docsRes.status, 200, 'GET /docs failed')
+    const docsHtml = await docsRes.text()
+    assert.doesNotMatch(docsHtml, /https?:\/\/cdn\./i, 'Swagger UI must not depend on external CDN')
+    assert.doesNotMatch(docsHtml, /<(?:script|link)\b[^>]*(?:src|href)=["']https?:\/\//i, 'Swagger UI must not load external scripts/styles')
+    const swaggerAssets = [...docsHtml.matchAll(/(?:src|href)=["'](\.?\/?(?:swagger|docs)\/[^"']+\.(?:js|css))["']/g)]
+      .map(m => m[1].startsWith('/') ? m[1] : '/docs/' + m[1].replace(/^\.\//, ''))
+    assert.ok(swaggerAssets.length >= 2, 'Expected local Swagger JS and CSS assets in /docs')
+    for (const assetPath of swaggerAssets) {
+      const swRes = await fetch(front + assetPath)
+      assert.equal(swRes.status, 200, 'Missing local Swagger asset: ' + assetPath)
+      await swRes.body.cancel()
+    }
     await call('GET','/ledgers',undefined,401)
     await call('POST','/auth/login',{username:'admin',password:admin})
     await call('POST','/ledgers',{name:''},422)
@@ -177,8 +190,14 @@ export async function check(backend, encrypted, phase, launch) {
   } finally {
     if(proc.connected)proc.disconnect()
     else if (launch && proc.exitCode === null) {
-      if (process.platform === 'win32') execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F'])
-      else proc.kill()
+      if (proc.stdin && !proc.stdin.destroyed) proc.stdin.end()
+      await Promise.race([finished, delay(5000)])
+      if (proc.exitCode === null) {
+        if (process.platform === 'win32') {
+          try { execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F']) }
+          catch { proc.kill() }
+        } else proc.kill()
+      }
     }
     await finished
     for (const url of [front,back]) assert.equal(await fetch(url+'/api/health').catch(()=>null),null)

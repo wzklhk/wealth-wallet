@@ -22,9 +22,9 @@ node scripts/run.mjs build
 & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r dist/android/wealth-wallet-debug.apk
 ```
 
-Release 前确认正式 ANDROID_APPLICATION_ID、图标、应用名称、版本和签名证书。默认 dev.wealthwallet.app 仅为开发标识。ANDROID_VERSION_CODE 默认 1，升级时递增，versionName 取 frontend/package.json。更换包名会使用不同私有目录。更新安装要求相同包名、兼容签名和版本，卸载会删除私有数据。
+Release 前确认正式 ANDROID_APPLICATION_ID、图标、应用名称、版本和签名证书。默认 dev.wealthwallet.app 仅为开发标识。`versionName` 统一取根目录 `VERSION`；未显式设置 `ANDROID_VERSION_CODE` 时，按语义化版本单调递增规则自动派生（例如 `0.1.0-rc.1` → `100501`、`0.1.0` → `100900`、`0.1.1` → `101900`、`1.0.0` → `10000900`），确保候选版与后续正式版本均可直接覆盖安装，也可通过环境变量显式指定更大的 `ANDROID_VERSION_CODE`。更换包名会使用不同私有目录。更新安装要求相同包名、兼容签名和递增 `versionCode`，卸载会删除私有数据。
 
-通过本地环境或 CI 密钥管理提供 ANDROID_KEYSTORE_PATH、ANDROID_KEY_ALIAS、ANDROID_KEYSTORE_PASSWORD、ANDROID_KEY_PASSWORD。相对路径基于项目根。不要提交凭据，正式密钥应独立备份。不生成生产私钥，缺少签名参数会中止。
+通过本地环境或 GitHub Actions Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_PASSWORD`，仅正式发布的 `android-release` 作业可访问，详见 [CI/CD 文档](CICD.md)）提供 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEY_ALIAS`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_PASSWORD`。相对路径基于项目根。不要提交凭据，正式密钥应独立备份。不自动生成生产私钥，正式 `release` 缺少签名参数、JDK 21 或 Android SDK 36 时会在构建前立即中止并给出修复方法（本地无签名环境时可用 `.\run.ps1 release --skip-android`）。构建完成后自动调用 `aapt2 dump badging` 与 `apksigner verify` 核验 `minSdkVersion=33`、`versionName`、`versionCode` 及正式非 Debug 证书签名。
 
 ```powershell
 $env:APP_MODE='android'

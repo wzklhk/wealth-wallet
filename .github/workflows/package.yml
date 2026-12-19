@@ -1,0 +1,470 @@
+name: Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Target operating system'
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - linux
+      target:
+        description: 'Packaging target'
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - node
+          - python
+          - standalone
+          - android
+      variant:
+        description: 'Server archive variant'
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - runtime
+          - self-contained
+  workflow_call:
+    inputs:
+      platform:
+        required: false
+        type: string
+        default: all
+      target:
+        required: false
+        type: string
+        default: all
+      variant:
+        required: false
+        type: string
+        default: all
+      release_mode:
+        description: 'Trusted formal release mode (only set by release.yml)'
+        required: false
+        type: boolean
+        default: false
+      commit_sha:
+        required: false
+        type: string
+        default: ''
+      expected_version:
+        required: false
+        type: string
+        default: ''
+    outputs:
+      artifact_name:
+        description: 'Assembled distribution artifact name'
+        value: ${{ jobs.assemble.outputs.artifact_name }}
+      version:
+        description: 'Packaged Semantic Version'
+        value: ${{ jobs.plan.outputs.version }}
+      commit_sha:
+        description: 'Verified commit SHA'
+        value: ${{ jobs.plan.outputs.commit_sha }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Resolve packaging matrix
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      artifact_tag: ${{ steps.meta.outputs.artifact_tag }}
+      variant: ${{ steps.meta.outputs.variant }}
+      server_matrix: ${{ steps.meta.outputs.server_matrix }}
+      run_server: ${{ steps.meta.outputs.run_server }}
+      run_standalone: ${{ steps.meta.outputs.run_standalone }}
+      run_android_debug: ${{ steps.meta.outputs.run_android_debug }}
+      run_android_release: ${{ steps.meta.outputs.run_android_release }}
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Compute build matrix and metadata
+        id: meta
+        env:
+          IN_PLATFORM: ${{ inputs.platform || 'all' }}
+          IN_TARGET: ${{ inputs.target || 'all' }}
+          IN_VARIANT: ${{ inputs.variant || 'all' }}
+          IN_RELEASE: ${{ inputs.release_mode && 'true' || 'false' }}
+          IN_SHA: ${{ inputs.commit_sha }}
+          IN_VERSION: ${{ inputs.expected_version }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import { appendFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+          import { checkVersionConsistency } from './scripts/version.mjs'
+
+          const actualSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+          const expectedSha = process.env.IN_SHA || ''
+          if (expectedSha && actualSha !== expectedSha) {
+            throw Error(`Commit mismatch: expected ${expectedSha}, got ${actualSha}`)
+          }
+          const { version } = checkVersionConsistency()
+          if (process.env.IN_VERSION && process.env.IN_VERSION !== version) {
+            throw Error(`Version mismatch: expected ${process.env.IN_VERSION}, got ${version}`)
+          }
+
+          const platform = process.env.IN_PLATFORM
+          const target = process.env.IN_TARGET
+          const variant = process.env.IN_VARIANT
+          const releaseMode = process.env.IN_RELEASE === 'true'
+
+          if (releaseMode && (platform !== 'all' || target !== 'all' || variant !== 'all')) {
+            throw Error('Formal release_mode requires platform=all, target=all, variant=all')
+          }
+
+          const osEntries = [
+            { platform: 'windows', os: 'windows-latest' },
+            { platform: 'linux', os: 'ubuntu-24.04' },
+          ].filter(item => platform === 'all' || platform === item.platform)
+
+          const backends = ['node', 'python'].filter(b => target === 'all' || target === b)
+          const include = []
+          for (const o of osEntries) {
+            for (const backend of backends) {
+              include.push({ os: o.os, platform: o.platform, backend })
+            }
+          }
+
+          const runStandalone = target === 'standalone' || (target === 'all' && platform === 'all')
+          const wantAndroid = target === 'android' || (target === 'all' && platform === 'all')
+          const runAndroidRelease = wantAndroid && releaseMode
+          const runAndroidDebug = wantAndroid && !releaseMode
+
+          const safeRef = (process.env.REF_NAME || 'head').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 32)
+          const shortSha = actualSha.slice(0, 12)
+          const tag = `${safeRef}-${shortSha}-run${process.env.RUN_NUM}`
+
+          const out = [
+            `version=${version}`,
+            `commit_sha=${actualSha}`,
+            `artifact_tag=${tag}`,
+            `variant=${variant}`,
+            `server_matrix=${JSON.stringify({ include })}`,
+            `run_server=${include.length > 0}`,
+            `run_standalone=${runStandalone}`,
+            `run_android_debug=${runAndroidDebug}`,
+            `run_android_release=${runAndroidRelease}`,
+          ]
+          appendFileSync(process.env.GITHUB_OUTPUT, out.join('\n') + '\n')
+          EOF
+
+  server:
+    name: Server (${{ matrix.platform }} / ${{ matrix.backend }})
+    needs: plan
+    if: needs.plan.outputs.run_server == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.server_matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout exact commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Verify checked-out commit
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.commit_sha }}
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/node/package-lock.json
+
+      - name: Setup Python 3.12
+        if: matrix.backend == 'python'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/python/pyproject.toml
+
+      - name: Prepare relocatable CPython for Linux self-contained archive
+        if: runner.os == 'Linux' && matrix.backend == 'python'
+        run: |
+          python -m pip install uv
+          uv python install 3.12
+          "$(uv python find --managed-python 3.12)" -m venv .venv
+
+      - name: Build, test, package and verify target
+        shell: bash
+        env:
+          TARGET_BACKEND: ${{ matrix.backend }}
+          VARIANT: ${{ needs.plan.outputs.variant }}
+        run: |
+          set -euo pipefail
+          if [ "$VARIANT" = "all" ]; then
+            node scripts/run.mjs release --target "$TARGET_BACKEND"
+          else
+            node scripts/run.mjs test APP_MODE=server BACKEND_TYPE="$TARGET_BACKEND"
+            node scripts/run.mjs package APP_MODE=server BACKEND_TYPE="$TARGET_BACKEND" --variant "$VARIANT"
+          fi
+
+      - name: Repeat archive verification in loopback-only Linux network namespace
+        if: runner.os == 'Linux' && needs.plan.outputs.variant == 'all'
+        env:
+          BACKEND_TYPE: ${{ matrix.backend }}
+          VERSION_DIR: release/${{ needs.plan.outputs.version }}
+        run: |
+          sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" node scripts/offline-test.mjs "$3" "$4"' -- "$USER" "$PATH" "$BACKEND_TYPE" "$VERSION_DIR"
+
+      - name: Upload server target artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: job-${{ needs.plan.outputs.artifact_tag }}-server-${{ matrix.platform }}-${{ matrix.backend }}
+          path: release/${{ needs.plan.outputs.version }}/
+          if-no-files-found: error
+
+  standalone:
+    name: Standalone HTML & ZIP
+    needs: plan
+    if: needs.plan.outputs.run_standalone == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout exact commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Verify checked-out commit
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.commit_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Release standalone target and verify offline browser execution
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/run.mjs release --target standalone
+          node scripts/run.mjs build APP_MODE=standalone STANDALONE_STORAGE=indexeddb STANDALONE_OUTPUT_DIR=dist/indexed
+          npm install --prefix dist/.tmp/browser --no-save playwright
+          dist/.tmp/browser/node_modules/.bin/playwright install --with-deps firefox
+          unzip "release/${VERSION}/standalone/wealth-wallet-${VERSION}-standalone.zip" -d dist/.tmp/unpacked
+          cmp -s "dist/.tmp/unpacked/index.html" "release/${VERSION}/standalone/wealth-wallet.html"
+          NODE_PATH="$PWD/dist/.tmp/browser/node_modules" WALLET_BROWSERS=firefox node scripts/browser-test.mjs dist/.tmp/unpacked/index.html dist/indexed/index.html
+
+      - name: Upload standalone artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: job-${{ needs.plan.outputs.artifact_tag }}-standalone
+          path: release/${{ needs.plan.outputs.version }}/
+          if-no-files-found: error
+
+  android-debug:
+    name: Android APK (Debug / Test)
+    needs: plan
+    if: needs.plan.outputs.run_android_debug == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout exact commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Verify checked-out commit
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.commit_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install Android SDK Platform 36 & Build Tools 35.0.0
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+
+      - name: Test and package Debug APK (no production secrets)
+        run: |
+          node scripts/run.mjs test APP_MODE=android
+          node scripts/run.mjs package APP_MODE=android ANDROID_BUILD_TYPE=debug
+
+      - name: Upload Android debug artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: job-${{ needs.plan.outputs.artifact_tag }}-android-debug
+          path: release/${{ needs.plan.outputs.version }}/
+          if-no-files-found: error
+
+  android-release:
+    name: Android APK (Signed Release)
+    needs: plan
+    if: needs.plan.outputs.run_android_release == 'true' && inputs.release_mode == true
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout exact commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Verify checked-out commit
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.commit_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install Android SDK Platform 36 & Build Tools 35.0.0
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+
+      - name: Build and verify signed release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Missing Android release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD)"
+            exit 1
+          fi
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/wallet-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          unset KEYSTORE_B64
+          node scripts/run.mjs release --target android
+
+      - name: Scrub temporary signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/wallet-release.jks"
+
+      - name: Upload Android signed release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: job-${{ needs.plan.outputs.artifact_tag }}-android-release
+          path: release/${{ needs.plan.outputs.version }}/
+          if-no-files-found: error
+
+  assemble:
+    name: Merge & verify manifest and SHA256SUMS
+    needs: [plan, server, standalone, android-debug, android-release]
+    if: |
+      always() &&
+      needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact_name: distribution-${{ needs.plan.outputs.artifact_tag }}
+    steps:
+      - name: Checkout exact commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install fflate for standalone ZIP parity check
+        run: npm ci --prefix frontend --no-audit --no-fund
+
+      - name: Download job artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: job-${{ needs.plan.outputs.artifact_tag }}-*
+          path: dist/.tmp/downloaded
+
+      - name: Merge manifests and verify SHA256SUMS
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT_SHA: ${{ needs.plan.outputs.commit_sha }}
+          RELEASE_MODE: ${{ inputs.release_mode && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          EXTRA_FLAGS=""
+          if [ "$RELEASE_MODE" = "true" ]; then
+            EXTRA_FLAGS="--require-all --require-clean-git"
+          fi
+          node scripts/release-verify.mjs assemble \
+            --input-dir dist/.tmp/downloaded \
+            --version-dir "release/${VERSION}" \
+            --version "$VERSION" \
+            --commit "$COMMIT_SHA" \
+            $EXTRA_FLAGS
+          (cd "release/${VERSION}" && sha256sum -c SHA256SUMS)
+
+      - name: Upload assembled package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: distribution-${{ needs.plan.outputs.artifact_tag }}
+          path: release/${{ needs.plan.outputs.version }}/
+          if-no-files-found: error

@@ -6,26 +6,33 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { runtime, root } from '../frontend/mode.mjs'
-import { parseRunArgs } from './run-args.mjs'
-import { clean, deliver, output } from './delivery.mjs'
+import { USAGE, parseCommandOptions, parseRunArgs } from './run-args.mjs'
+import { clean, deliver, findNodeLicense, output, releaseVersionDir } from './delivery.mjs'
+import { verifyReleaseDirectory } from './release-verify.mjs'
+import { checkVersionConsistency, readVersion } from './version.mjs'
 
 process.chdir(root)
-const usage = 'run.ps1 / bash run.sh [default|prepare|build|package|release|clean|start|dev|test|migrate|demo|help] [KEY=VALUE ...]\n' +
-  'Overrides may precede or follow the command and apply to this run only. Example: run.ps1 APP_MODE=standalone'
 const win = process.platform === 'win32'
 const pyDir = 'backend/python'
 const nodeDir = 'backend/node'
 const cli = nodeDir + '/src/cli.js'
-function run(program, argv, cwd = root) {
-  const result = spawnSync(program, argv, { cwd, stdio: 'inherit' })
+
+function run(program, argv, cwd = root, env = process.env) {
+  const result = spawnSync(program, argv, { cwd, stdio: 'inherit', env })
   if (result.error) throw result.error
   if (result.status !== 0) throw Error(program + ' failed (' + (result.status ?? result.signal) + ')')
 }
-function npm(cwd, ...argv) {
-  // Only internal, constant npm arguments reach cmd.exe.
-  if (win) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm.cmd', ...argv], cwd)
-  else run('npm', argv, cwd)
+
+function makeNpm(env = process.env) {
+  return function npm(cwd, ...argv) {
+    // Only internal, constant npm arguments reach cmd.exe.
+    if (win) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm.cmd', ...argv], cwd, env)
+    else run('npm', argv, cwd, env)
+  }
 }
+
+const npm = makeNpm()
+
 function dependencies(dir) {
   const hash = createHash('sha256').update(readFileSync(dir + '/package-lock.json')).update(process.versions.modules)
   const digest = hash.digest('hex')
@@ -50,6 +57,7 @@ function dependencies(dir) {
   }
   if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== digest) writeFileSync(stamp, digest)
 }
+
 function python(test = false) {
   const exe = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
   const colab = process.env.APP_RUNTIME === 'colab' && !win
@@ -58,13 +66,16 @@ function python(test = false) {
     run(win ? 'python' : 'python3', ['-m', 'venv', ...(withoutPip ? ['--without-pip'] : []), '.venv'])
   }
   // Minimal Linux images can omit ensurepip. Only install into the isolated venv.
-  if (colab && spawnSync(exe, ['-c', 'import pip']).status !== 0)
+  if (colab && spawnSync(exe, ['-c', 'import pip']).status !== 0) {
     run('python3', ['-m', 'pip', '--python', exe, 'install', 'pip'])
+  }
   const probe = 'import sys; assert sys.version_info >= (3,11); import fastapi,uvicorn,sqlalchemy,alembic,argon2,multipart,openpyxl,dotenv,babel,defusedxml,sqlcipher3,pymysql,psycopg'
-  if (spawnSync(exe, ['-c', probe + (test ? ',pytest,httpx' : '')]).status !== 0)
+  if (spawnSync(exe, ['-c', probe + (test ? ',pytest,httpx' : '')]).status !== 0) {
     run(exe, ['-m', 'pip', 'install', test ? '.[test]' : '.'], pyDir)
+  }
   return exe
 }
+
 async function checkPort(host, port) {
   const probe = createServer()
   probe.listen(port, host)
@@ -72,22 +83,28 @@ async function checkPort(host, port) {
   catch (error) { throw Error(host + ':' + port + ' ' + error.code) }
   await new Promise(done => probe.close(done))
 }
+
 function open(url) {
   const app = win ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
   const child = spawn(app, win ? ['url.dll,FileProtocolHandler', url] : [url], { stdio: 'ignore', detached: true })
   child.on('error', () => console.warn('Please open ' + url))
   child.unref()
 }
+
 async function serve(cfg, py, dev) {
   const built = resolve(output(cfg.backend), 'app')
-  const api = !dev ? spawn(py || process.execPath, py ?
-    ['-I','-S','-B',resolve(built,'server.py'),'--supervised'] :
-    ['--no-global-search-paths',resolve(built,'server.mjs')], {
-      stdio: py ? ['pipe','inherit','inherit'] : 'inherit',
-      env: {...process.env, WEALTH_WALLET_STATE_ROOT:root,
-        WEALTH_WALLET_ENV_FILE:process.env.WEALTH_WALLET_ENV_FILE || resolve(root,'.env')}
-    }) : py ? spawn(py, ['-m', 'app.start', '--supervised'], { cwd: pyDir, stdio: ['pipe', 'inherit', 'inherit'] }) :
-    spawn(process.execPath, ['--experimental-strip-types', nodeDir + '/src/start.ts'], { stdio: 'inherit' })
+  const api = !dev ? spawn(py || process.execPath, py
+    ? ['-I', '-S', '-B', resolve(built, 'server.py'), '--supervised']
+    : ['--no-global-search-paths', resolve(built, 'server.mjs')], {
+      stdio: py ? ['pipe', 'inherit', 'inherit'] : 'inherit',
+      env: {
+        ...process.env,
+        WEALTH_WALLET_STATE_ROOT: root,
+        WEALTH_WALLET_ENV_FILE: process.env.WEALTH_WALLET_ENV_FILE || resolve(root, '.env'),
+      },
+    }) : py
+    ? spawn(py, ['-m', 'app.start', '--supervised'], { cwd: pyDir, stdio: ['pipe', 'inherit', 'inherit'] })
+    : spawn(process.execPath, ['--experimental-strip-types', nodeDir + '/src/start.ts'], { stdio: 'inherit' })
   let web, stopping = false
   async function stop() {
     stopping = true
@@ -123,25 +140,162 @@ async function serve(cfg, py, dev) {
     if (cfg.open) open(cfg.web)
     const [code] = await exited
     if (!stopping) process.exitCode = code ?? 1
-  } finally { await stop() }
+  } finally {
+    await stop()
+  }
 }
+
+async function runRelease(opts, overrides) {
+  const targets = opts.target !== 'all'
+    ? [opts.target]
+    : ['node', 'python', 'standalone', ...(opts.skipAndroid ? [] : ['android'])]
+
+  // Pre-flight checks before starting long builds/tests
+  if (existsSync(resolve(root, 'VERSION'))) {
+    checkVersionConsistency(root)
+  }
+
+  const baseEnv = { ...process.env, AUTO_OPEN_BROWSER: 'false' }
+  const targetConfigs = Object.create(null)
+
+  if (targets.includes('node')) {
+    if (!findNodeLicense()) {
+      throw Error('Node self-contained release requires an official portable Node distribution with LICENSE file')
+    }
+    const env = { ...baseEnv, APP_MODE: 'server', BACKEND_TYPE: 'node', APP_ENV: 'production', WEALTH_WALLET_SERVE_WEB: '0' }
+    targetConfigs.node = { env, cfg: runtime(env) }
+  }
+  if (targets.includes('python')) {
+    const env = { ...baseEnv, APP_MODE: 'server', BACKEND_TYPE: 'python', APP_ENV: 'production', WEALTH_WALLET_SERVE_WEB: '0' }
+    targetConfigs.python = { env, cfg: runtime(env) }
+  }
+  if (targets.includes('standalone')) {
+    const env = { ...baseEnv, APP_MODE: 'standalone', STANDALONE_STORAGE: 'file', STANDALONE_OUTPUT_DIR: 'dist/standalone' }
+    targetConfigs.standalone = { env, cfg: runtime(env) }
+  }
+  if (targets.includes('android')) {
+    if ((overrides.ANDROID_BUILD_TYPE && overrides.ANDROID_BUILD_TYPE !== 'release') || overrides.ANDROID_OUTPUT === 'aab') {
+      throw Error('Android release requires signed release APK (ANDROID_BUILD_TYPE=release ANDROID_OUTPUT=apk)')
+    }
+    const env = { ...baseEnv, APP_MODE: 'android', ANDROID_BUILD_TYPE: 'release', ANDROID_OUTPUT: 'apk' }
+    const cfg = runtime(env)
+    const { preflightAndroid } = await import('./android.mjs')
+    preflightAndroid(cfg, env, root)
+    targetConfigs.android = { env, cfg }
+  }
+
+  // Clean only dist build outputs when --clean is requested; existing valid release packages are preserved until verification succeeds
+  if (opts.clean) {
+    for (const t of targets) {
+      clean(targetConfigs[t].cfg, { mode: 'target', includeReleaseInTarget: false })
+    }
+  }
+
+  // Run automated tests for selected targets
+  run(process.execPath, ['--test', 'scripts/config.test.mjs', 'scripts/delivery.test.mjs'])
+  dependencies('frontend')
+
+  let pyExe = null
+  if (targets.includes('node')) {
+    dependencies(nodeDir)
+    const nodeNpm = makeNpm(targetConfigs.node.env)
+    nodeNpm(nodeDir, 'run', 'build')
+    nodeNpm(nodeDir, 'test')
+  }
+  if (targets.includes('python')) {
+    pyExe = python(true)
+    run(pyExe, ['-m', 'pytest', '-q'], pyDir, targetConfigs.python.env)
+  }
+
+  const frontTestEnv = targets.includes('standalone')
+    ? targetConfigs.standalone.env
+    : targets.includes('android')
+      ? targetConfigs.android.env
+      : (targetConfigs.node || targetConfigs.python).env
+  makeNpm(frontTestEnv)('frontend', 'test')
+
+  // Build, package into staging, verify in staging, and atomically commit each target
+  for (const t of targets) {
+    const { env, cfg } = targetConfigs[t]
+    const scopedNpm = makeNpm(env)
+    if (t === 'node') {
+      await deliver(cfg, {
+        npm: scopedNpm,
+        pack: true,
+        variant: 'all',
+        verifyHook: ({ stageReleaseDir }) => {
+          run(process.execPath, ['scripts/offline-test.mjs', 'node', stageReleaseDir], root, env)
+        },
+      })
+    } else if (t === 'python') {
+      dependencies(nodeDir) // pinned offline Swagger UI static assets
+      await deliver(cfg, {
+        py: pyExe || python(false),
+        npm: scopedNpm,
+        pack: true,
+        variant: 'all',
+        verifyHook: ({ stageReleaseDir }) => {
+          run(process.execPath, ['scripts/offline-test.mjs', 'python', stageReleaseDir], root, env)
+        },
+      })
+    } else if (t === 'standalone') {
+      await deliver(cfg, {
+        npm: scopedNpm,
+        pack: true,
+        variant: 'all',
+        verifyHook: ({ stageReleaseDir }) => {
+          verifyReleaseDirectory(stageReleaseDir, { expectedVersion: readVersion(root) })
+        },
+      })
+    } else if (t === 'android') {
+      const { buildAndroid } = await import('./android.mjs')
+      await deliver(cfg, {
+        npm: scopedNpm,
+        pack: true,
+        variant: 'all',
+        buildAndroidFn: stagedOut => buildAndroid(cfg, () => scopedNpm('frontend', 'run', 'build'), stagedOut, env),
+        verifyHook: ({ stageReleaseDir }) => {
+          verifyReleaseDirectory(stageReleaseDir, { expectedVersion: readVersion(root) })
+        },
+      })
+    }
+  }
+
+  verifyReleaseDirectory(releaseVersionDir(), { expectedVersion: readVersion(root) })
+}
+
 async function main() {
   const { command, args, overrides } = parseRunArgs(process.argv.slice(2))
-  if (['help', '-h', '--help'].includes(command)) return console.log(usage)
-  if (!['default', 'prepare', 'build', 'package', 'release', 'clean', 'start', 'dev', 'test', 'migrate', 'demo'].includes(command) ||
-    (args.length && command !== 'demo')) throw Error(usage)
+  const opts = parseCommandOptions(command, args)
+  if (opts.help) return console.log(USAGE)
+
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || major === 22 && minor < 13) throw Error('Node.js 22.13+ required')
-  // Both launchers start a fresh Node process. Its children inherit the same overrides.
+
+  // Both launchers start a fresh Node process. Its children inherit the same overrides without modifying .env.
   Object.assign(process.env, overrides)
-  const cfg = runtime(process.env, { dev: command === 'dev' })
-  if (command === 'clean') return clean(cfg)
-  const pack = ['package','release'].includes(command)
-  if (command === 'release') {
-    if (cfg.android && (cfg.buildType !== 'release' || cfg.output === 'aab'))
-      throw Error('Android release requires signed release APK')
-    run(process.execPath, ['scripts/run.mjs', 'test'])
+
+  if (command === 'clean') {
+    let cfg = null
+    if (opts.mode === 'target') {
+      cfg = runtime(process.env)
+    } else {
+      try { cfg = runtime(process.env) } catch (err) {
+        if (overrides.APP_MODE || overrides.BACKEND_TYPE || overrides.STANDALONE_OUTPUT_DIR) throw err
+      }
+    }
+    clean(cfg, { mode: opts.mode, version: opts.version, dryRun: opts.dryRun })
+    return
   }
+
+  if (command === 'release') {
+    await runRelease(opts, overrides)
+    return
+  }
+
+  const cfg = runtime(process.env, { dev: command === 'dev' })
+  const pack = command === 'package'
+
   if (command === 'prepare') {
     dependencies('frontend')
     if (!cfg.local && !cfg.android) {
@@ -150,14 +304,26 @@ async function main() {
     }
     return
   }
+
   if (cfg.android) {
-    if (!pack && !['default', 'build', 'test'].includes(command)) throw Error('Use build or test in Android mode')
-    if (command === 'test') { dependencies('frontend'); return npm('frontend', 'test') }
+    if (!pack && !['default', 'build', 'test'].includes(command)) throw Error('Use build, package or test in Android mode')
+    if (command === 'test') {
+      if (existsSync(resolve(root, 'VERSION'))) checkVersionConsistency(root)
+      dependencies('frontend')
+      return npm('frontend', 'test')
+    }
+    if (opts.clean) clean(cfg, { mode: 'target', includeReleaseInTarget: false })
+    dependencies('frontend')
     const { buildAndroid } = await import('./android.mjs')
-    buildAndroid(cfg, () => { dependencies('frontend'); npm('frontend', 'run', 'build') })
-    if (pack) deliver(cfg,{pack})
+    await deliver(cfg, {
+      npm,
+      pack,
+      variant: opts.variant || 'all',
+      buildAndroidFn: stagedOut => buildAndroid(cfg, () => npm('frontend', 'run', 'build'), stagedOut, process.env),
+    })
     return
   }
+
   const page = resolve(cfg.outDir, 'index.html')
   if (cfg.local) {
     if (['migrate', 'demo'].includes(command)) throw Error('Database commands require APP_MODE=server')
@@ -168,7 +334,10 @@ async function main() {
       return
     }
     dependencies('frontend')
-    if (command === 'test') return npm('frontend', 'test')
+    if (command === 'test') {
+      if (existsSync(resolve(root, 'VERSION'))) checkVersionConsistency(root)
+      return npm('frontend', 'test')
+    }
     if (command === 'dev') {
       const { frontend } = await import('../frontend/run.mjs')
       const web = await frontend()
@@ -179,21 +348,20 @@ async function main() {
       if (cfg.open) open(cfg.web)
       return
     }
-    npm('frontend', 'run', 'build')
-    const html = readFileSync(page, 'utf8')
-    if (!html.includes('<style>') || !html.includes('<script>') || /<script[^>]*\bsrc=|<link\b[^>]*href=/i.test(html))
-      throw Error('Invalid standalone bundle')
-    console.log('Wealth Wallet · Standalone\nBuild: Success\n' + page + '\n请直接双击 index.html 使用，无需服务器，可关闭终端。')
-    if (pack) deliver(cfg,{pack})
+    if (opts.clean) clean(cfg, { mode: 'target', includeReleaseInTarget: false })
+    await deliver(cfg, { npm, pack, variant: opts.variant || 'all' })
+    console.log('请直接双击 index.html 使用，无需服务器，可关闭终端。')
     if (!pack && cfg.open) open(pathToFileURL(page).href)
     return
   }
+
   const dev = command === 'dev'
   const launch = ['default', 'start', 'dev'].includes(command)
   if (command === 'start') {
-    const app = resolve(output(cfg.backend),'app')
-    for (const file of ['build.json','dist/server/index.html',cfg.backend === 'node' ? 'server.mjs' : 'server.py'])
-      if (!existsSync(resolve(app,file))) throw Error('Missing ' + file + '. Run build first for BACKEND_TYPE=' + cfg.backend)
+    const app = resolve(output(cfg.backend), 'app')
+    for (const file of ['build.json', 'dist/server/index.html', cfg.backend === 'node' ? 'server.mjs' : 'server.py']) {
+      if (!existsSync(resolve(app, file))) throw Error('Missing ' + file + '. Run build first for BACKEND_TYPE=' + cfg.backend)
+    }
   }
   if (launch) {
     await checkPort(cfg.frontHost, cfg.frontPort)
@@ -201,32 +369,45 @@ async function main() {
   }
   if (command !== 'start' && !['demo', 'migrate'].includes(command)) dependencies('frontend')
   Object.assign(process.env, {
-    BACKEND_HOST: cfg.backHost, BACKEND_PORT: String(cfg.backPort), APP_ENV: cfg.environment,
-    WEALTH_WALLET_SERVE_WEB: launch && !dev ? '1' : '0'
+    BACKEND_HOST: cfg.backHost,
+    BACKEND_PORT: String(cfg.backPort),
+    APP_ENV: cfg.environment,
+    WEALTH_WALLET_SERVE_WEB: launch && !dev ? '1' : '0',
   })
   if (Object.keys(overrides).length && command !== 'test') process.env.WEALTH_WALLET_ENV_READONLY = '1'
   const installed = resolve('.venv', win ? 'Scripts/python.exe' : 'bin/python')
-  const py = cfg.backend !== 'python' ? null : command !== 'start' ? python(command === 'test') :
-    existsSync(installed) ? installed : win ? 'python' : 'python3'
+  const py = cfg.backend !== 'python'
+    ? null
+    : command !== 'start'
+      ? python(command === 'test')
+      : existsSync(installed) ? installed : win ? 'python' : 'python3'
   if (!py && command !== 'start') dependencies(nodeDir)
+
   if (pack || command === 'build' || command === 'default') {
-    if (py) dependencies(nodeDir) // reuse the pinned Swagger UI assets for offline FastAPI docs
-    if (!py) npm(nodeDir,'run','build')
-    deliver(cfg,{py,npm,pack})
-    if (command === 'release') run(process.execPath,['scripts/offline-test.mjs',cfg.backend])
+    if (opts.clean) clean(cfg, { mode: 'target', includeReleaseInTarget: false })
+    if (py) dependencies(nodeDir) // reuse pinned Swagger UI assets for offline FastAPI docs
+    if (!py) npm(nodeDir, 'run', 'build')
+    await deliver(cfg, { py, npm, pack, variant: opts.variant || 'all' })
     if (command !== 'default') return
   }
-  if (launch && !dev) return serve(cfg,py,false)
+
+  if (launch && !dev) return serve(cfg, py, false)
   if (command === 'test') {
+    if (existsSync(resolve(root, 'VERSION'))) checkVersionConsistency(root)
     run(process.execPath, ['--test', 'scripts/config.test.mjs', 'scripts/delivery.test.mjs'])
     if (py) run(py, ['-m', 'pytest', '-q'], pyDir)
     else npm(nodeDir, 'test')
     return npm('frontend', 'test')
   }
-  if (command === 'demo') return py ? run(py, ['-m', 'app.demo', ...args], pyDir) : run(process.execPath, ['--experimental-strip-types', cli, 'demo', ...args])
+  if (command === 'demo') {
+    return py
+      ? run(py, ['-m', 'app.demo', ...opts.demoArgs], pyDir)
+      : run(process.execPath, ['--experimental-strip-types', cli, 'demo', ...opts.demoArgs])
+  }
   if (py) run(py, ['-m', 'alembic', 'upgrade', 'head'], pyDir)
   else run(process.execPath, ['--experimental-strip-types', cli, 'migrate'])
   if (!launch) return
   await serve(cfg, py, dev)
 }
+
 main().catch(error => { console.error('Wealth Wallet:', error.message); process.exitCode = 1 })

@@ -10,9 +10,9 @@
 
 ## 选择交付方式 · Deployment
 
-[中文与英文部署指南 / Deployment guide](docs/OFFLINE.md) · [验收记录 / Verification](docs/OFFLINE_REPORT.md)
+[中文与英文部署指南 / Deployment guide](docs/OFFLINE.md) · [构建与清理 / Build & Clean](docs/BUILD.md) · [版本与发布 / Release](docs/RELEASE.md) · [CI/CD 工作流](docs/CICD.md)
 
-开发者可从 Git 源码构建。生产使用对应平台的 `runtime` 包（预装匹配的 Node 或 CPython）或 `self-contained` 包（内置运行时）。解压后复制 `config/wallet.env.example` 为 `config/wallet.env`，执行 `start.bat` 或 `./start.sh`。独立 HTML 直接双击，Android 安装 APK。
+开发者可从 Git 源码构建。生产使用对应平台的 `runtime` 包（预装匹配的 Node 或 CPython）或 `self-contained` 包（内置运行时）。解压后复制 `config/wallet.env.example` 为 `config/wallet.env`，执行 `start.bat` 或 `./start.sh`。独立 HTML 可下载 `wealth-wallet.html` 或解压 `standalone.zip` 后直接双击，Android 安装正式签名 APK。
 
 Build from Git for development. For offline servers, extract the matching runtime-dependent or self-contained archive. Copy the configuration template as described above and run the platform launcher. No production install or compilation is required.
 
@@ -59,35 +59,37 @@ bash run.sh APP_MODE=server BACKEND_TYPE=python dev
 ## 目录与命令
 
 ```text
+VERSION                 项目唯一语义化版本号来源
 frontend/android/       Capacitor、原生桥和 Gradle Wrapper
 frontend/src/           views、components、store、services、repositories、config、excel
 backend/python/         app、migrations、tests、pyproject.toml
 backend/node/           src、tests、package.json、tsconfig.json
 shared/                 contracts、schemas、domain
-scripts/                run.mjs、契约和浏览器测试
+scripts/                run.mjs、delivery.mjs、version.mjs、release-verify.mjs、契约与离线测试
+.github/workflows/      ci.yml、package.yml、deploy-pages.yml、release.yml
 colab/、colab.ipynb     运行时、加密备份、认证分析与 Notebook
-docs/                   部署、迁移、接口、架构和回归说明
+docs/                   构建、发布、CI/CD、部署、迁移、接口、架构和回归说明
 dist/                   runtime-node、runtime-python、standalone 和 android（自动生成）
-release/                离线包与 SHA256SUMS
+release/<version>/      windows、linux、standalone、android、manifest.json 与 SHA256SUMS
 data/、backups/         默认数据库和备份（按需生成）
 .env、run.ps1、run.sh   统一配置与启动入口
 ```
 
-| 辅助命令 | 服务模式 | 离线模式 |
+| 辅助命令 | 服务模式 | 离线 / Android 模式 |
 | --- | --- | --- |
 | default 或无参数 | 检查端口和依赖、迁移、构建并运行 | 构建、检查、退出 |
 | prepare | 准备前后端依赖 | 准备前端依赖 |
-| build | 生成包含前后端与生产依赖的目录 | 生成 HTML |
-| package | 构建并归档两种版本包 | 构建 ZIP |
-| release | 测试、构建、打包并验证解压启动 | 测试并打包 |
-| clean | 清理所选后端的程序文件，保留配置和数据 | 清理生成的 HTML |
-| start | 使用已有生产构建 | 同上 |
+| build (`--clean`) | 生成 `dist/runtime-<backend>` 生产运行目录（不打压缩包） | 生成单文件 HTML 或 `dist/android` 产物 |
+| package (`--variant`, `--clean`) | 构建并归档 `runtime` / `self-contained` 到 `release/<version>/` | 归档 `standalone.zip` + `wealth-wallet.html` 或 APK |
+| release (`--target`, `--skip-android`, `--clean`) | 忽略 `.env` 目标限制，全量或定向测试、构建、打包并离线验证 | 包含在全量交付或 `--target standalone\|android` 中 |
+| clean (`--build`, `--release`, `--all`, `--version`, `--dry-run`) | 安全清理受管理产物，保护数据库、配置、密钥和历史版本 | 清理受管理的 HTML / APK 与对应版本包 |
+| start | 直接启动已有生产构建产物 | 打开已有独立 HTML |
 | dev | 启动 API 与 Vite 前端热更新 | 仅启动 Vue / Vite 热更新，默认 http://127.0.0.1:8888 |
-| test | 所选后端与前端测试 | 仅前端测试 |
+| test | 版本一致性、脚本安全、所选后端与前端测试 | 版本一致性与前端测试 |
 | migrate / demo | 升级数据库 / 对已迁移空库显式生成示例 | 拒绝数据库操作 |
-| help | 显示命令 | 显示命令 |
+| help | 显示完整命令与参数帮助 | 显示完整命令与参数帮助 |
 
-例如 `.\run.ps1 test` 或 `bash run.sh build`。另见[架构与差异表](docs/ARCHITECTURE.md)、[部署](docs/DEPLOYMENT.md)、[数据库](docs/DATABASE.md)、[迁移](docs/MIGRATION.md)、[API](docs/API_CONTRACT.md) 和[验证](docs/TESTING.md)。
+例如 `.\run.ps1 test`、`.\run.ps1 package APP_MODE=server BACKEND_TYPE=node --variant runtime`、`.\run.ps1 release --skip-android` 或 `bash run.sh clean --all --dry-run`。另见[构建与清理](docs/BUILD.md)、[版本与发布](docs/RELEASE.md)、[CI/CD](docs/CICD.md)、[架构与差异表](docs/ARCHITECTURE.md)、[部署](docs/DEPLOYMENT.md)、[数据库](docs/DATABASE.md)、[迁移](docs/MIGRATION.md)、[API](docs/API_CONTRACT.md) 和[验证](docs/TESTING.md)。
 
 ## 使用说明
 

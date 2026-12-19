@@ -1,3 +1,4 @@
+export const appVersion: string = import.meta.env.WALLET_VERSION || '0.1.0'
 export const android = import.meta.env.WALLET_ANDROID === 'true'
 const defaults = {mode:import.meta.env.WALLET_SOURCE,server:import.meta.env.WALLET_SERVER}
 export const sourceKey = 'wallet.source.v1'

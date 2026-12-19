@@ -1,6 +1,15 @@
 import { normalize } from '@wallet/domain/numeric.js'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+
+const appVersion = (() => {
+  for (const rel of ['../../../VERSION', '../../../../VERSION']) {
+    const p = resolve(import.meta.dirname, rel)
+    if (existsSync(p)) return readFileSync(p, 'utf8').trim()
+  }
+  const pkg = resolve(import.meta.dirname, '../package.json')
+  return existsSync(pkg) ? JSON.parse(readFileSync(pkg, 'utf8')).version : '0.1.0'
+})()
 import Fastify from 'fastify'
 import json from 'secure-json-parse'
 import cookie from '@fastify/cookie'
@@ -144,7 +153,7 @@ export async function createApp(cfg = config(), web = undefined) {
     await app.register(cookie)
     await app.register(multipart, { limits: { fileSize: 5000000, files: 1, fields: 5 } })
     await app.register(swagger, {
-      openapi: { info: { title: cfg.name, version: '0.1.0' } },
+      openapi: { info: { title: cfg.name, version: appVersion } },
       transform: jsonSchemaTransform,
     })
     await app.register(docs, { routePrefix: '/docs' })

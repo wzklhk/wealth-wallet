@@ -1,12 +1,12 @@
 # 离线部署 / Offline deployment
 
-[中文](#中文) · [English](#english) · [验证 / Verification](OFFLINE_REPORT.md)
+[中文](#中文) · [English](#english) · [构建与清理 / Build](BUILD.md) · [发布 / Release](RELEASE.md) · [CI/CD](CICD.md) · [验证 / Verification](OFFLINE_REPORT.md)
 
 ## 中文
 
 ### 选包与构建
 
-源码部署适用于开发和自行构建。版本包部署只需解压、配置、启动。按平台选 `release/wealth-wallet-<version>-server-<node|python>-<windows|linux>-x64-<runtime|self-contained>`，Windows 用 ZIP，Linux 用 TAR.GZ。不要混用平台、后端或 CPU 架构。
+源码部署适用于开发和自行构建。版本包部署只需解压、配置、启动。版本号统一取根目录 `VERSION`，正式产物按版本与平台分层存放在 `release/<version>/<windows|linux|standalone|android>/`（GitHub Release 页面平铺提供全部 10 个主版本包、独立 `wealth-wallet.html`、`manifest.json` 和 `SHA256SUMS`）。按平台选 `wealth-wallet-<version>-server-<node|python>-<windows|linux>-x64-<runtime|self-contained>`，Windows 用 ZIP，Linux 用 TAR.GZ。不要混用平台、后端或 CPU 架构。
 
 | 版本 | 目标机要求 |
 | --- | --- |
@@ -27,14 +27,17 @@ node scripts/run.mjs dev APP_MODE=server BACKEND_TYPE=node
 # 停止开发服务后执行 / Stop the dev process before continuing
 node scripts/run.mjs build APP_MODE=server BACKEND_TYPE=node
 node scripts/run.mjs start APP_MODE=server BACKEND_TYPE=node
+node scripts/run.mjs package APP_MODE=server BACKEND_TYPE=node --variant runtime
 node scripts/run.mjs package APP_MODE=server BACKEND_TYPE=python
-node scripts/run.mjs release APP_MODE=server BACKEND_TYPE=node
 node scripts/run.mjs package APP_MODE=standalone STANDALONE_STORAGE=file
 node scripts/run.mjs package APP_MODE=android ANDROID_BUILD_TYPE=debug
+node scripts/run.mjs release --skip-android
+node scripts/run.mjs release --target node --clean
+node scripts/run.mjs clean --all --dry-run
 node scripts/run.mjs clean APP_MODE=server BACKEND_TYPE=node
 ```
 
-以上命令的 `node scripts/run.mjs` 可替换成 Windows 的 `.\run.ps1` 或 Linux 的 `bash run.sh`。源码入口的配置和首次密码见 [DEPLOYMENT](DEPLOYMENT.md)。空库首次运行如需自动写入根 `.env`，先在其中配置模式与后端，再运行不带覆盖参数的 `start`。开发时可通过 npm ci 在 frontend 和 backend/node 安装锁定依赖，在 backend/python 使用虚拟环境执行 `python -m pip install ".[test]"`。dev 使用 Vite 热更新和代理，改后端后重启。build 生成 `dist/runtime-node` 或 `dist/runtime-python`，start 不安装、不重建。package 包含 build 并生成两种归档，release 另执行测试和服务包启动验证。clean 仅清理当前目标的程序输出，保留 release、用户文件和依赖缓存。各后端与操作系统分别执行，正式发布前用干净的 release 目录。
+以上命令的 `node scripts/run.mjs` 可替换成 Windows 的 `.\run.ps1` 或 Linux 的 `bash run.sh`。源码入口的配置和首次密码见 [DEPLOYMENT](DEPLOYMENT.md)。空库首次运行如需自动写入根 `.env`，先在其中配置模式与后端，再运行不带覆盖参数的 `start`。开发时可通过 npm ci 在 frontend 和 backend/node 安装锁定依赖，在 backend/python 使用虚拟环境执行 `python -m pip install ".[test]"`。`dev` 使用 Vite 热更新和代理，改后端后重启。`build` 生成 `dist/runtime-node` 或 `dist/runtime-python`（不生成发布归档），`start` 不安装、不重建。`package` 在隔离临时目录构建、校验并生成归档（默认同时产出 `runtime` 与 `self-contained`，可用 `--variant` 指定其一）及 `release/<version>/manifest.json`、`SHA256SUMS`。`release` 默认忽略 `.env` 目标限制，构建当前系统支持的全部目标并执行离线启动验证（支持 `--skip-android` 与 `--target`）。`clean` 基于受管清单安全清理产物，支持 `--build`、`--release`、`--all`、`--version`、`--dry-run`，绝不删除数据库、配置、密钥和未指定的历史版本。详见 [BUILD.md](BUILD.md)。
 
 ### 在离线机器启动
 
@@ -67,7 +70,7 @@ DATABASE_URL 默认为 `sqlite:///data/wealth_wallet.db`，可使用 `sqlite:///
 
 Use the commands above in a Git checkout with official Node 24 and npm. For Python add CPython 3.11+, venv and pip. Create a clean venv from uv-managed relocatable CPython on Linux before packaging. Use a full python.org installation on Windows. Run prepare for dependencies, or npm ci in frontend and backend/node and pip install ".[test]" inside backend/python with the venv active. Use dev for Vite hot reload and the API proxy. Restart the backend after backend edits. Source commands use the root .env and FRONTEND_PORT. For first-run credential generation set the mode and backend there and invoke start without command-line overrides.
 
-Build produces dist/runtime-node or dist/runtime-python. Start reuses the selected output. Package builds both server variants for the current OS and architecture. Release also runs tests and starts the extracted archives. Clean removes generated application files for that target and retains state and release archives. Run separately per platform and backend. Windows and Linux wrappers accept the same arguments.
+Build produces `dist/runtime-node` or `dist/runtime-python` without release archives. Start reuses the selected output. Package builds both server variants (or `--variant runtime|self-contained`) into `release/<version>/<windows|linux>/` and updates `manifest.json` and `SHA256SUMS` incrementally. Release ignores `.env` target restrictions (`--skip-android` or `--target <node|python|standalone|android>`), runs tests, verifies extracted archives offline, and commits atomically on success. Clean (`--build`, `--release`, `--all`, `--version <semver>`, `--dry-run`) removes only allowlisted managed artifacts while retaining user databases, `.env`, signing keys, and historical versions. Windows and Linux wrappers accept identical arguments.
 
 ### Offline installation
 

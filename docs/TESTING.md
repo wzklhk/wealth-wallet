@@ -1,6 +1,15 @@
 # 回归结果
 
-Colab 适配见[用例](testing/colab/test-cases.md)和[执行报告](testing/colab/test-report.md)。运行时测试使用独立临时数据库，真实云端验证单列。
+Colab 适配见[用例](testing/colab/test-cases.md)和[执行报告](testing/colab/test-report.md)。构建、清理、版本发布与流水线规范见[构建指南](BUILD.md)、[发布指南](RELEASE.md)和[CI/CD 架构](CICD.md)。运行时测试使用独立临时数据库，真实云端验证单列。
+
+## 2026-12-19 打包体系、清理安全与 CI/CD 重构验证
+
+环境为 Windows x64、Node.js 24.11.1、CPython 3.12.4、JDK 21，Git 对象格式为 `sha256`（64 位 Commit SHA）。所有自动化测试均在隔离临时目录内使用随机口令和合成数据执行，未读取或修改真实财务数据与根目录 `.env`。
+
+- **版本一致性与脚本安全测试**：`node scripts/version.mjs check --tag v0.1.0` 通过（`version=0.1.0`、`androidVersionCode=100900`）。`node --test scripts/config.test.mjs scripts/delivery.test.mjs` 共 17 项全部通过，覆盖 `build` / `start` / `package --variant` / `release --target/--skip-android/--clean` / `clean --build/--release/--all/--version/--dry-run`、非法命令与参数拦截、配置优先级（CLI > 环境变量 > `.env` > 默认值且不回写 `.env`）、数据库/配置/签名密钥/未知用户文件/历史版本保护、路径穿越与符号链接/Windows NTFS Junction 拦截、重复 `clean` 幂等性、中途替换失败自动回滚以及 11 项正式发布产物汇总完整性检查。
+- **后端与前端全量套件**：Node 后端 `tsc --noEmit` 与 23 项测试全部通过；Python 后端 62 项通过、1 项外部数据库专用备份测试跳过；前端 `vue-tsc --noEmit` 与 13 个测试文件共 75 项测试全部通过（含单文件 HTML 内联校验、加密 XLSX 编解码与工作台模板往返）。
+- **离线部署与双后端契约互换**：分别打包并执行 `node scripts/offline-test.mjs node`、`node scripts/offline-test.mjs python` 以及 6 阶段 `node scripts/contract-test.mjs` 全部通过。覆盖解压到含中文与空格的独立临时目录、脱离仓库与开发依赖启动、`self-contained` 无系统 Node/Python 启动、SQLite `0007 → 0008` 自动迁移与升级前备份、单端口 `/api/health` + SPA 静态资源 + 本地离线 Swagger `/docs`（无外部 CDN 引用）、58 个 OpenAPI 操作校验、优雅停机重启持久化及 Excel 导入导出。
+- **Standalone 与产物清单校验**：`release --target standalone` 单次构建同步产出 `release/0.1.0/standalone/wealth-wallet-0.1.0-standalone.zip` 与字节级完全一致的 `release/0.1.0/standalone/wealth-wallet.html`，`STANDALONE_STORAGE=file` 与 `indexeddb` 两种离线单文件包均无外链脚本或样式；`node scripts/release-verify.mjs verify` 与 `Get-FileHash -Algorithm SHA256` 核验 `release/0.1.0/manifest.json` 及 `SHA256SUMS` 全部 6 项本地产物一致。
 
 测试日期为 2026-12-13 至 14 日。环境为 Windows、Node.js 24.11.1、Python 3.12、Playwright 1.66.0。测试使用隔离临时目录、独立数据库、随机凭据和合成账本，不依赖现有个人账本。
 

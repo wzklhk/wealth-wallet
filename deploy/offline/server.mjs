@@ -23,3 +23,10 @@ if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) throw Error
 if (cfg.migrationUrl && cfg.migrationUrl !== cfg.url && cfg.url.startsWith('sqlite:'))
   throw Error('Use the same SQLite DATABASE_URL for migration')
 await import('./backend/node/src/start.js')
+if (process.env.WEALTH_WALLET_SUPERVISED === '1') {
+  process.stdin.once('end', () => {
+    process.stdin.pause()
+    process.emit('SIGTERM')
+  })
+  process.stdin.resume()
+}

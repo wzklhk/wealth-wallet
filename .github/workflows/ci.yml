@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit_sha:
+        description: 'Exact Git commit SHA to verify (used by release and pages workflows)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_call' }}
+
+jobs:
+  gate:
+    name: Deduplicate & resolve target
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      checkout_ref: ${{ steps.check.outputs.checkout_ref }}
+    steps:
+      - name: Check duplicate PR push
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          INPUT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          echo "checkout_ref=${INPUT_SHA}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF" != "refs/heads/main" ]; then
+            OPEN_PRS="$(gh pr list --repo "$REPO" --head "${OWNER}:${REF_NAME}" --base main --state open --json number --jq 'length' 2>/dev/null || echo 0)"
+            if [ "${OPEN_PRS:-0}" -gt 0 ]; then
+              echo "Skipping duplicate branch push CI for ${REF_NAME}: open PR to main triggers pull_request CI."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+
+  frontend-and-scripts:
+    name: Config, Packaging Safety & Frontend
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.checkout_ref }}
+          persist-credentials: false
+
+      - name: Verify Git object format and commit
+        env:
+          EXPECTED_SHA: ${{ needs.gate.outputs.checkout_ref || github.sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Git version: $(git --version)"
+          echo "Object format: $(git rev-parse --show-object-format)"
+          echo "Checked out commit: ${ACTUAL_SHA}"
+          if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Checkout commit mismatch: expected ${EXPECTED_SHA}, got ${ACTUAL_SHA}"
+            exit 1
+          fi
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Check project version consistency
+        run: node scripts/version.mjs check
+
+      - name: Run CLI, config, packaging & clean safety tests
+        run: node --test scripts/config.test.mjs scripts/delivery.test.mjs
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend --no-audit --no-fund
+
+      - name: Run frontend type check and unit tests
+        run: |
+          npm --prefix frontend test
+          node scripts/run.mjs build APP_MODE=standalone STANDALONE_STORAGE=file
+          node scripts/run.mjs build APP_MODE=standalone STANDALONE_STORAGE=indexeddb STANDALONE_OUTPUT_DIR=dist/indexeddb
+
+  backends-and-contract:
+    name: Node & Python Backends + Contract
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.checkout_ref }}
+          persist-credentials: false
+
+      - name: Verify checked-out commit
+        env:
+          EXPECTED_SHA: ${{ needs.gate.outputs.checkout_ref || github.sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Checkout commit mismatch: expected ${EXPECTED_SHA}, got ${ACTUAL_SHA}"
+            exit 1
+          fi
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/node/package-lock.json
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/python/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefix frontend --no-audit --no-fund
+          npm ci --prefix backend/node --no-audit --no-fund
+          python -m venv .venv
+          .venv/bin/python -m pip install -e "backend/python[test]"
+
+      - name: Run Node backend type check & tests
+        run: |
+          npm --prefix backend/node run build
+          npm --prefix backend/node test
+
+      - name: Run Python backend tests
+        working-directory: backend/python
+        run: ../../.venv/bin/python -m pytest -q
+
+      - name: Build server outputs and run shared contract roundtrip
+        run: |
+          node scripts/run.mjs build APP_MODE=server BACKEND_TYPE=node
+          node scripts/run.mjs build APP_MODE=server BACKEND_TYPE=python
+          node scripts/contract-test.mjs

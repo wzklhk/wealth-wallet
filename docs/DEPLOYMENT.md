@@ -1,10 +1,10 @@
 # 部署与运维
 
-正式包的操作见[离线部署与升级 / Offline deployment](OFFLINE.md)。以下配置表适用于源码入口。
+正式包的操作见[离线部署与升级 / Offline deployment](OFFLINE.md)，构建、清理、版本与流水线见[构建指南](BUILD.md)、[发布指南](RELEASE.md)和[CI/CD 架构](CICD.md)。以下配置表适用于源码入口。
 
 ## GitHub Pages 文件版
 
-在仓库 Settings → Pages 中选择 GitHub Actions 作为发布来源。从 Actions → Deploy standalone wallet → Run workflow 手动选择要部署的分支或标签。工作流运行配置和前端测试，构建 `STANDALONE_STORAGE=file` 版本，只发布生成的 `index.html`。普通推送不会触发部署。
+在仓库 Settings → Pages 中选择 GitHub Actions 作为发布来源，访问地址保持 `https://wzklhk.github.io/wealth-wallet/`。`.github/workflows/deploy-pages.yml` 仅允许在 `main` 分支的 `CI` 工作流成功后自动部署对应最新 Commit（防止较旧的 CI 覆盖较新的 `main` 部署，严格禁止 `feature/*`、`bugfix/*`、`hotfix/*` 等开发分支及 Pull Request 触发生产部署）。如需手动重新部署，可从 Actions → Deploy GitHub Pages 在 `main` 分支触发 `workflow_dispatch`，工作流会先完整执行 `ci.yml` 验证，通过后再构建 `APP_MODE=standalone STANDALONE_STORAGE=file` 单文件 `index.html` 并发布。
 
 GitHub Pages 只提供静态页面，工作簿由浏览器在本地处理。需要登录、共享账本或服务器数据库时，按下文部署服务版。
 

@@ -46,8 +46,9 @@ exports/
 *.partial
 drive/
 
-# Node.js 和 Vite 构建产物
+# Node.js、Vite 与多目标构建发布产物
 node_modules/
+/dist/
 dist/
 /release/
 dist-excel/

@@ -1,0 +1,189 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate tag, version & main ancestry
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      commit_sha: ${{ steps.gitcheck.outputs.commit_sha }}
+      tag_name: ${{ steps.gitcheck.outputs.tag_name }}
+    steps:
+      - name: Checkout repository with full history (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify Git tag target commit and origin/main ancestry
+        id: gitcheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          TAG_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF" != refs/tags/v* ]]; then
+            echo "::error::Release workflow only accepts version tag pushes (got ${REF})"
+            exit 1
+          fi
+
+          git fetch --no-tags --prune origin "+refs/heads/main:refs/remotes/origin/main"
+          git fetch --no-tags origin "+refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}"
+
+          # Dereference both annotated and lightweight tags to their underlying commit SHA
+          TAG_COMMIT="$(git rev-parse "refs/tags/${TAG_NAME}^{commit}")"
+          HEAD_COMMIT="$(git rev-parse "HEAD^{commit}")"
+          echo "Object format: $(git rev-parse --show-object-format)"
+          echo "Tag: ${TAG_NAME} -> Commit: ${TAG_COMMIT}"
+          if [ "$TAG_COMMIT" != "$HEAD_COMMIT" ]; then
+            echo "::error::Checked-out HEAD (${HEAD_COMMIT}) does not match tag ${TAG_NAME} commit (${TAG_COMMIT})"
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" refs/remotes/origin/main; then
+            echo "::error::Refusing release: tag ${TAG_NAME} (${TAG_COMMIT}) is NOT in origin/main commit history."
+            exit 1
+          fi
+
+          if gh release view "$TAG_NAME" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::error::GitHub Release ${TAG_NAME} already exists; silent overwrite is prohibited."
+            exit 1
+          fi
+
+          echo "commit_sha=${TAG_COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Verify Semantic Version tag matches VERSION and manifests
+        id: version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: node scripts/version.mjs check --tag "$TAG_NAME" --github-output "$GITHUB_OUTPUT"
+
+  ci:
+    name: Full CI verification
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      commit_sha: ${{ needs.validate.outputs.commit_sha }}
+
+  package:
+    name: Cross-platform packaging & offline verification
+    needs: [validate, ci]
+    uses: ./.github/workflows/package.yml
+    with:
+      platform: all
+      target: all
+      variant: all
+      release_mode: true
+      commit_sha: ${{ needs.validate.outputs.commit_sha }}
+      expected_version: ${{ needs.validate.outputs.version }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  publish:
+    name: Verify assets & publish GitHub Release
+    needs: [validate, ci, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact release commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies for archive verification
+        run: npm ci --prefix frontend --no-audit --no-fund
+
+      - name: Download assembled release distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.package.outputs.artifact_name }}
+          path: dist/.tmp/release-input
+
+      - name: Verify all 10 packages, standalone HTML, manifest.json & SHA256SUMS
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          node scripts/release-verify.mjs assemble \
+            --input-dir dist/.tmp/release-input \
+            --version-dir "release/${VERSION}" \
+            --flat-dir dist/.tmp/release-upload \
+            --version "$VERSION" \
+            --commit "$COMMIT_SHA" \
+            --require-all \
+            --require-clean-git
+          (cd "release/${VERSION}" && sha256sum -c SHA256SUMS)
+          (cd dist/.tmp/release-upload && sha256sum -c SHA256SUMS)
+          FILE_COUNT="$(ls -1 dist/.tmp/release-upload | wc -l)"
+          test "$FILE_COUNT" -eq 13
+
+      - name: Create Draft Release, verify uploaded assets, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate.outputs.tag_name }}
+          IS_PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::error::GitHub Release ${TAG} already exists; refusing to overwrite."
+            exit 1
+          fi
+
+          PRE_FLAGS="--latest"
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRE_FLAGS="--prerelease"
+          fi
+
+          gh release create "$TAG" dist/.tmp/release-upload/* \
+            --repo "$REPO" \
+            --verify-tag \
+            --draft \
+            --generate-notes \
+            $PRE_FLAGS
+
+          UPLOADED_COUNT="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets | length')"
+          if [ "$UPLOADED_COUNT" -ne 13 ]; then
+            echo "::error::Incomplete upload on draft release ${TAG}: expected 13 assets, got ${UPLOADED_COUNT}"
+            exit 1
+          fi
+
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest
+          fi

@@ -14,8 +14,10 @@ android {
         applicationId = (System.getenv('ANDROID_APPLICATION_ID') ?: 'dev.wealthwallet.app')
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode = (System.getenv('ANDROID_VERSION_CODE') ?: '1').toInteger()
-        versionName = (System.getenv('WALLET_VERSION') ?: '0.1.0')
+        def rootVersionFile = rootProject.file('../../VERSION')
+        def resolvedVersion = System.getenv('WALLET_VERSION') ?: (rootVersionFile.isFile() ? rootVersionFile.getText('UTF-8').trim() : '0.1.0')
+        versionCode = (System.getenv('ANDROID_VERSION_CODE') ?: '100900').toInteger()
+        versionName = resolvedVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

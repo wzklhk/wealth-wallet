@@ -1,0 +1,147 @@
+name: Deploy GitHub Pages
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages-main
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    name: Authorize main branch deployment
+    runs-on: ubuntu-24.04
+    outputs:
+      authorized: ${{ steps.check.outputs.authorized }}
+      deploy_sha: ${{ steps.check.outputs.deploy_sha }}
+    steps:
+      - name: Verify trigger, branch, and CI status
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          WR_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WR_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WR_EVENT: ${{ github.event.workflow_run.event }}
+          WR_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$REF" != "refs/heads/main" ]; then
+              echo "::error::GitHub Pages production deployment is strictly restricted to main (got ${REF})."
+              exit 1
+            fi
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+            echo "deploy_sha=${SHA}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            if [ "$WR_BRANCH" != "main" ] || [ "$WR_EVENT" != "push" ] || [ "$WR_CONCLUSION" != "success" ]; then
+              echo "Skipping Pages deployment (branch=${WR_BRANCH}, event=${WR_EVENT}, conclusion=${WR_CONCLUSION})."
+              echo "authorized=false" >> "$GITHUB_OUTPUT"
+              echo "deploy_sha=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+            echo "deploy_sha=${WR_SHA}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "::error::Unsupported trigger event: ${EVENT_NAME}"
+          exit 1
+
+  verify-ci:
+    name: Run CI before manual deployment
+    needs: authorize
+    if: github.event_name == 'workflow_dispatch' && needs.authorize.outputs.authorized == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      commit_sha: ${{ needs.authorize.outputs.deploy_sha }}
+
+  build:
+    name: Build standalone file-mode wallet
+    needs: [authorize, verify-ci]
+    if: |
+      always() &&
+      needs.authorize.result == 'success' &&
+      needs.authorize.outputs.authorized == 'true' &&
+      (github.event_name == 'workflow_run' || needs.verify-ci.result == 'success')
+    runs-on: ubuntu-24.04
+    outputs:
+      stale: ${{ steps.freshness.outputs.stale }}
+    steps:
+      - name: Checkout verified commit (SHA-256 compatible)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.authorize.outputs.deploy_sha }}
+          persist-credentials: false
+
+      - name: Prevent older CI run from overwriting newer main commit
+        id: freshness
+        env:
+          DEPLOY_SHA: ${{ needs.authorize.outputs.deploy_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --prune origin "+refs/heads/main:refs/remotes/origin/main"
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          LATEST_MAIN_SHA="$(git rev-parse refs/remotes/origin/main)"
+          if [ "$ACTUAL_SHA" != "$DEPLOY_SHA" ]; then
+            echo "::error::Checkout mismatch: expected ${DEPLOY_SHA}, got ${ACTUAL_SHA}"
+            exit 1
+          fi
+          if [ "$DEPLOY_SHA" != "$LATEST_MAIN_SHA" ]; then
+            echo "::warning::Skipping stale Pages deployment for ${DEPLOY_SHA}; origin/main is already at ${LATEST_MAIN_SHA}."
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "stale=false" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        if: steps.freshness.outputs.stale == 'false'
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build single-file standalone wallet
+        if: steps.freshness.outputs.stale == 'false'
+        env:
+          APP_MODE: standalone
+          STANDALONE_STORAGE: file
+          STANDALONE_OUTPUT_DIR: dist/standalone
+        run: |
+          node scripts/run.mjs build
+          mkdir -p _site
+          cp dist/standalone/index.html _site/index.html
+
+      - name: Upload Pages artifact
+        if: steps.freshness.outputs.stale == 'false'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: [authorize, build]
+    if: needs.build.outputs.stale == 'false'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1

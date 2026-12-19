@@ -41,4 +41,6 @@ migration = os.getenv("MIGRATION_DATABASE_URL")
 if migration and config.DATABASE_URL.startswith("sqlite:") and migration != os.getenv("DATABASE_URL"):
     sys.exit("Use the same SQLite DATABASE_URL for migration")
 command.upgrade(Config(str(backend / "alembic.ini")), "head")
+if os.environ.get("WEALTH_WALLET_SUPERVISED") == "1" and "--supervised" not in sys.argv:
+    sys.argv.append("--supervised")
 main()

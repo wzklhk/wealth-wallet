@@ -1,8 +1,13 @@
 import { defineConfig } from 'vite'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import vue from '@vitejs/plugin-vue'
 import { runtime, root } from './mode.mjs'
 import { singleFile } from './single-file'
+
+const appVersion = existsSync(resolve(root, 'VERSION'))
+  ? readFileSync(resolve(root, 'VERSION'), 'utf8').trim()
+  : JSON.parse(readFileSync(resolve(root, 'frontend/package.json'), 'utf8')).version
 
 export default defineConfig(({ command }) => {
   const cfg = runtime(process.env, { dev: command === 'serve' && !process.env.VITEST })
@@ -13,6 +18,7 @@ export default defineConfig(({ command }) => {
     base: standalone ? './' : '/',
     plugins: [vue(), standalone && singleFile()],
     define: {
+      'import.meta.env.WALLET_VERSION': JSON.stringify(appVersion),
       'import.meta.env.WALLET_ANDROID': JSON.stringify(String(!!cfg.android)),
       'import.meta.env.WALLET_SOURCE': JSON.stringify(cfg.source || ''),
       'import.meta.env.WALLET_SERVER': JSON.stringify(cfg.server || ''),
